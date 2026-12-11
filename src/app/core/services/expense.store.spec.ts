@@ -10,6 +10,7 @@ describe('ExpenseStore', () => {
 
   beforeEach(() => {
     localStorage.clear();
+    localStorage.setItem('et:demo', '1'); 
     TestBed.configureTestingModule({});
     store = TestBed.inject(ExpenseStore);
   });
