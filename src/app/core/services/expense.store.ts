@@ -23,9 +23,13 @@ export class ExpenseStore {
   private undoTimer?: ReturnType<typeof setTimeout>;
 
   constructor() {
-    effect(() => this.storage.set('expenses', this.all()));
-    effect(() => this.storage.set('budgets', this.budgets()));
+  if (!localStorage.getItem('et:demo')) {
+    if (this.all().length === 0) this.seed();
+    localStorage.setItem('et:demo', '1');
   }
+  effect(() => this.storage.set('expenses', this.all()));
+  effect(() => this.storage.set('budgets', this.budgets()));
+}
 
   readonly months = computed(() =>
     [...new Set(this.all().map(e => e.date.slice(0, 7)))].sort().reverse());
@@ -139,19 +143,31 @@ export class ExpenseStore {
     });
   }
 
-  seed() {
-    const now = new Date();
-    this.all.set(Array.from({ length: 24 }, (_, i) => {
-      const category = CATEGORIES[i % CATEGORIES.length];
-      const d = new Date(now.getFullYear(), now.getMonth() - Math.floor(i / 8), 1 + ((i * 3) % 27));
-      return {
-        id: crypto.randomUUID(),
-        title: `Sample ${category} ${i + 1}`,
-        amount: 100 + ((i * 137) % 2400),
-        category,
-        date: toDateStr(d),
-        createdAt: Date.now() + i,
-      } as Expense;
-    }));
-  }
+seed() {
+  const now = new Date();
+  const titles: Record<Category, string[]> = {
+    Food: ['Swiggy order', 'Groceries', 'Cafe coffee', 'Dinner out'],
+    Travel: ['Uber ride', 'Train ticket', 'Fuel', 'Bus pass'],
+    Rent: ['Monthly rent', 'Maintenance fee'],
+    Shopping: ['Amazon order', 'Clothes', 'Headphones', 'Shoes'],
+    Bills: ['Electricity bill', 'Internet bill', 'Mobile recharge', 'Water bill'],
+    Other: ['Gift', 'Movie night', 'Pharmacy'],
+  };
+  this.all.set(Array.from({ length: 24 }, (_, i) => {
+    const category = CATEGORIES[i % CATEGORIES.length];
+    const ago = Math.floor(i / 8);
+    const day = 1 + ((i * 3) % 27);
+    const d = new Date(now.getFullYear(), now.getMonth() - ago, ago === 0 ? Math.min(day, now.getDate()) : day);
+    const list = titles[category];
+    return {
+      id: crypto.randomUUID(),
+      title: list[Math.floor(i / CATEGORIES.length) % list.length],
+      amount: 100 + ((i * 137) % 2400),
+      category,
+      date: toDateStr(d),
+      createdAt: Date.now() + i,
+    } as Expense;
+  }));
+  this.budgets.set({ Food: 2500, Travel: 3000, Shopping: 2000 });
+}
 }
