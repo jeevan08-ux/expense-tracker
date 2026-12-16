@@ -1,8 +1,8 @@
 import { Expense } from '../models/expense.model';
 
 export async function exportExpensesExcel(rows: Expense[], filename = 'expenses.xlsx') {
-  const { Workbook } = await import('exceljs'); 
-  const wb = new Workbook();
+  const mod: any = await import('exceljs'); 
+  const wb = new (mod.default ?? mod).Workbook();
   const ws = wb.addWorksheet('Expenses');
 
   ws.columns = [
