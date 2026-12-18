@@ -2,6 +2,7 @@ import { Injectable, computed, effect, inject, signal } from '@angular/core';
 import { Budgets, CATEGORIES, Category, Expense, NewExpense } from '../models/expense.model';
 import { StorageService } from './storage.service';
 import { Income, NewIncome } from '../models/income.model';
+import { compareWithLastMonth } from '../utils/month-compare';
 
 export type SortKey = 'date' | 'amount' | 'title';
 export type Preset = 'thisMonth' | 'last30' | 'thisYear';
@@ -109,13 +110,8 @@ export class ExpenseStore {
   readonly chartMonths = computed(() =>
     [...new Set([...Object.keys(this.byMonth()), ...Object.keys(this.incomeByMonth())])].sort());
 
-  readonly monthDelta = computed(() => {
-    const keys = Object.keys(this.byMonth());
-    if (keys.length < 2) return null;
-    const cur = this.byMonth()[keys[keys.length - 1]];
-    const prev = this.byMonth()[keys[keys.length - 2]];
-    return prev ? Math.round(((cur - prev) / prev) * 100) : null;
-    });
+  readonly monthComparison = computed(() => compareWithLastMonth(this.all(), new Date()));
+  readonly monthDelta = computed(() => this.monthComparison().delta);
 
   readonly budgetStatus = computed(() => {
     const month = this.filters().month || toDateStr(new Date()).slice(0, 7);
