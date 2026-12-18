@@ -1,6 +1,7 @@
 import { Injectable, computed, effect, inject, signal } from '@angular/core';
 import { Budgets, CATEGORIES, Category, Expense, NewExpense } from '../models/expense.model';
 import { StorageService } from './storage.service';
+import { Income, NewIncome } from '../models/income.model';
 
 export type SortKey = 'date' | 'amount' | 'title';
 export interface Filters { search: string; category: Category | 'All'; month: string; }
@@ -18,6 +19,7 @@ export class ExpenseStore {
   readonly sort = signal<{ key: SortKey; dir: 'asc' | 'desc' }>({ key: 'date', dir: 'desc' });
   readonly page = signal(1);
   readonly pageSize = 8;
+  private incomes = signal<Income[]>(this.storage.get<Income[]>('incomes', []));
 
   readonly lastDeleted = signal<Expense | null>(null);
   private undoTimer?: ReturnType<typeof setTimeout>;
@@ -29,6 +31,7 @@ export class ExpenseStore {
   }
   effect(() => this.storage.set('expenses', this.all()));
   effect(() => this.storage.set('budgets', this.budgets()));
+  effect(() => this.storage.set('incomes', this.incomes()));
 }
 
   readonly months = computed(() =>
@@ -60,6 +63,27 @@ export class ExpenseStore {
   });
 
   readonly total = computed(() => this.filtered().reduce((s, e) => s + e.amount, 0));
+
+  readonly incomeList = computed(() => {
+    const month = this.filters().month;
+    return this.incomes()
+      .filter(i => !month || i.date.startsWith(month))
+      .sort((a, b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt);
+  });
+
+  readonly totalIncome = computed(() => this.incomeList().reduce((s, i) => s + i.amount, 0));
+
+  readonly periodExpenses = computed(() => {
+    const month = this.filters().month;
+    return this.all()
+      .filter(e => !month || e.date.startsWith(month))
+      .reduce((s, e) => s + e.amount, 0);
+  });
+
+  readonly netBalance = computed(() => this.totalIncome() - this.periodExpenses());
+
+  readonly savingsRate = computed(() =>
+  this.totalIncome() > 0 ? Math.round((this.netBalance() / this.totalIncome()) * 100) : null);
 
   readonly byCategory = computed(() => {
     const m: Record<string, number> = {};
@@ -119,6 +143,14 @@ export class ExpenseStore {
     this.all.update(l => [e, ...l]);
     this.lastDeleted.set(null);
     clearTimeout(this.undoTimer);
+  }
+
+  addIncome(i: NewIncome) {
+    this.incomes.update(l => [{ ...i, id: crypto.randomUUID(), createdAt: Date.now() }, ...l]);
+  }
+
+  removeIncome(id: string) {
+    this.incomes.update(l => l.filter(i => i.id !== id));
   }
 
   setFilter(patch: Partial<Filters>) {
