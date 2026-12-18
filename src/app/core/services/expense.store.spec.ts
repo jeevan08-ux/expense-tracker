@@ -105,4 +105,48 @@ describe('ExpenseStore', () => {
     store.addIncome({ source: 'Salary', amount: 1000, date: '2026-12-05' });
     expect(store.chartMonths()).toEqual(['2026-10', '2026-12']);
   });
+
+  it('filters expenses and income by date range', () => {
+    store.add(make({ amount: 100, date: '2026-12-01' }));
+    store.add(make({ amount: 200, date: '2026-12-10' }));
+    store.add(make({ amount: 300, date: '2026-12-20' }));
+    store.addIncome({ source: 'Salary', amount: 1000, date: '2026-12-10' });
+    store.setFilter({ from: '2026-12-05', to: '2026-12-15' });
+    expect(store.filtered().length).toBe(1);
+    expect(store.total()).toBe(200);
+    expect(store.totalIncome()).toBe(1000);
+    expect(store.netBalance()).toBe(800);
+  });
+
+  it('supports open-ended ranges', () => {
+    store.add(make({ date: '2026-12-01' }));
+    store.add(make({ date: '2026-12-20' }));
+    store.setFilter({ from: '2026-12-10' });
+    expect(store.filtered().length).toBe(1);
+    store.setFilter({ from: '', to: '2026-12-10' });
+    expect(store.filtered().length).toBe(1);
+  });
+
+  it('picking a month clears the range, and a range clears the month', () => {
+    store.setFilter({ from: '2026-12-01', to: '2026-12-31' });
+    store.setFilter({ month: '2026-11' });
+    expect(store.filters().from).toBe('');
+    expect(store.filters().to).toBe('');
+    store.setFilter({ from: '2026-12-01' });
+    expect(store.filters().month).toBe('');
+  });
+
+  it('swaps a reversed range', () => {
+    store.setFilter({ from: '2026-12-20', to: '2026-12-10' });
+    expect(store.filters().from).toBe('2026-12-10');
+    expect(store.filters().to).toBe('2026-12-20');
+  });
+
+  it('last-30-days preset covers 30 days ending today', () => {
+    store.setPreset('last30');
+    const { from, to } = store.filters();
+    const days = (new Date(to).getTime() - new Date(from).getTime()) / 86400000;
+    expect(days).toBe(29);
+    expect(to).toBe(toDateStr(new Date()));
+  });
 });

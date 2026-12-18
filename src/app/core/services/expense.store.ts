@@ -4,7 +4,7 @@ import { StorageService } from './storage.service';
 import { Income, NewIncome } from '../models/income.model';
 
 export type SortKey = 'date' | 'amount' | 'title';
-export interface Filters { search: string; category: Category | 'All'; month: string; }
+export interface Filters { search: string; category: Category | 'All'; month: string; from: string; to: string; }
 
 export const toDateStr = (d: Date) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -15,7 +15,7 @@ export class ExpenseStore {
 
   private all = signal<Expense[]>(this.storage.get<Expense[]>('expenses', []));
   readonly budgets = signal<Budgets>(this.storage.get<Budgets>('budgets', {}));
-  readonly filters = signal<Filters>({ search: '', category: 'All', month: '' });
+  readonly filters = signal<Filters>({ search: '', category: 'All', month: '', from: '', to: '' });
   readonly sort = signal<{ key: SortKey; dir: 'asc' | 'desc' }>({ key: 'date', dir: 'desc' });
   readonly page = signal(1);
   readonly pageSize = 8;
@@ -34,15 +34,23 @@ export class ExpenseStore {
   effect(() => this.storage.set('incomes', this.incomes()));
 }
 
+  private inRange(date: string): boolean {
+    const { month, from, to } = this.filters();
+    if (month) return date.startsWith(month);
+    if (from && date < from) return false;
+    if (to && date > to) return false;
+    return true;
+  }
+
   readonly months = computed(() =>
     [...new Set(this.all().map(e => e.date.slice(0, 7)))].sort().reverse());
 
   readonly filtered = computed(() => {
-    const { search, category, month } = this.filters();
+    const { search, category } = this.filters();
     const q = search.trim().toLowerCase();
     return this.all().filter(e =>
       (category === 'All' || e.category === category) &&
-      (!month || e.date.startsWith(month)) &&
+      this.inRange(e.date) &&
       (!q || e.title.toLowerCase().includes(q) || (e.note ?? '').toLowerCase().includes(q)));
   });
 
@@ -64,21 +72,15 @@ export class ExpenseStore {
 
   readonly total = computed(() => this.filtered().reduce((s, e) => s + e.amount, 0));
 
-  readonly incomeList = computed(() => {
-    const month = this.filters().month;
-    return this.incomes()
-      .filter(i => !month || i.date.startsWith(month))
-      .sort((a, b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt);
-  });
+  readonly incomeList = computed(() =>
+  this.incomes()
+    .filter(i => this.inRange(i.date))
+    .sort((a, b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt));
 
   readonly totalIncome = computed(() => this.incomeList().reduce((s, i) => s + i.amount, 0));
 
-  readonly periodExpenses = computed(() => {
-    const month = this.filters().month;
-    return this.all()
-      .filter(e => !month || e.date.startsWith(month))
-      .reduce((s, e) => s + e.amount, 0);
-  });
+  readonly periodExpenses = computed(() =>
+  this.all().filter(e => this.inRange(e.date)).reduce((s, e) => s + e.amount, 0));
 
   readonly netBalance = computed(() => this.totalIncome() - this.periodExpenses());
 
@@ -163,11 +165,34 @@ export class ExpenseStore {
   }
 
   setFilter(patch: Partial<Filters>) {
-    this.filters.update(f => ({ ...f, ...patch }));
+    this.filters.update(f => {
+      const next = { ...f, ...patch };
+      if (patch.month) {
+        next.from = '';               
+        next.to = '';
+      } else if (patch.from || patch.to) {
+        next.month = '';             
+      }
+      if (next.from && next.to && next.from > next.to) {
+        [next.from, next.to] = [next.to, next.from]; 
+      }
+      return next;
+    });
     this.page.set(1);
   }
 
-  resetFilters() { this.setFilter({ search: '', category: 'All', month: '' }); }
+  resetFilters() { this.setFilter({ search: '', category: 'All', month: '', from: '', to: '' }); }
+
+  setPreset(p: 'thisMonth' | 'last30' | 'thisYear') {
+    const now = new Date();
+    const y = now.getFullYear();
+    const m = now.getMonth();
+    const from =
+      p === 'thisMonth' ? new Date(y, m, 1) :
+      p === 'last30'    ? new Date(y, m, now.getDate() - 29) :
+                          new Date(y, 0, 1);
+    this.setFilter({ from: toDateStr(from), to: toDateStr(now) });
+  }
 
   toggleSort(key: SortKey) {
     this.sort.update(s => (s.key === key ? { key, dir: s.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: 'desc' }));
