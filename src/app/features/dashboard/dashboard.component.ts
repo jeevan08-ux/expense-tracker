@@ -104,6 +104,36 @@ export function monthLabel(key: string): string {
   </div>
 </section>
 
+      <!-- Income summary -->
+      <section class="grid sm:grid-cols-3 gap-4">
+        <div class="card animate-fade-up">
+          <p class="text-sm text-slate-500">Income <span class="text-xs">({{ periodLabel() }})</span></p>
+          <p class="text-3xl font-semibold mt-1 text-emerald-600 dark:text-emerald-400">
+            {{ store.totalIncome() | currency:'INR':'symbol':'1.0-0' }}
+          </p>
+        </div>
+
+        <div class="card animate-fade-up" style="animation-delay:.05s">
+          <p class="text-sm text-slate-500">Net balance <span class="text-xs">({{ periodLabel() }})</span></p>
+          <p class="text-3xl font-semibold mt-1"
+            [class]="store.netBalance() < 0 ? 'text-red-500' : 'text-slate-800 dark:text-slate-100'">
+            {{ store.netBalance() | currency:'INR':'symbol':'1.0-0' }}
+          </p>
+        </div>
+
+        <div class="card animate-fade-up" style="animation-delay:.1s">
+          <p class="text-sm text-slate-500">Savings rate</p>
+          @if (store.savingsRate() !== null) {
+            <p class="text-3xl font-semibold mt-1"
+              [class]="store.savingsRate()! < 0 ? 'text-red-500' : 'text-emerald-600 dark:text-emerald-400'">
+              {{ store.savingsRate() }}%
+            </p>
+          } @else {
+            <p class="text-3xl font-semibold mt-1 text-slate-400">-</p>
+          }
+        </div>
+      </section>
+
       <!-- Filters -->
       <section class="card flex flex-wrap items-center gap-3">
         <input [formControl]="search" placeholder="Search title or note..." class="field sm:w-64" />
@@ -141,6 +171,37 @@ export function monthLabel(key: string): string {
       </section>
 
       <div id="budgets"><app-budget-panel /></div>
+
+      <!-- Income list -->
+      <section class="card">
+        <div class="flex items-center justify-between mb-2">
+          <h2 class="font-semibold">
+            Income <span class="text-xs font-normal text-slate-500">({{ periodLabel() }})</span>
+          </h2>
+          <button class="text-sm text-indigo-600" (click)="showIncomeModal.set(true)">+ Add</button>
+        </div>
+
+        <div class="max-h-64 overflow-y-auto divide-y dark:divide-slate-700">
+          @for (i of store.incomeList(); track i.id) {
+            <div class="flex items-center justify-between py-2 text-sm">
+              <div class="min-w-0">
+                <p class="font-medium truncate">{{ i.source }}</p>
+                <p class="text-xs text-slate-500">
+                  {{ i.date | date:'dd MMM yyyy' }}@if (i.note) { · {{ i.note }} }
+                </p>
+              </div>
+              <div class="flex items-center gap-4 shrink-0">
+                <span class="font-semibold text-emerald-600 dark:text-emerald-400">
+                  +{{ i.amount | currency:'INR':'symbol':'1.0-2' }}
+                </span>
+                <button (click)="store.removeIncome(i.id)" class="text-red-500" aria-label="Delete income">Delete</button>
+              </div>
+            </div>
+          } @empty {
+            <p class="py-6 text-center text-slate-400 text-sm">No income recorded for this period.</p>
+          }
+        </div>
+      </section>
 
       <!-- Table -->
       <section id="transactions" class="card overflow-x-auto">
@@ -262,6 +323,12 @@ go(id: string) { document.getElementById(id)?.scrollIntoView({ behavior: 'smooth
     const entries = Object.entries(this.store.byCategory());
     return entries.length ? entries.sort((a, b) => b[1] - a[1])[0][0] : '-';
   });
+
+  periodLabel = computed(() => {
+    const m = this.store.filters().month;
+    return m ? monthLabel(m) : 'all time';
+  });
+
   filtersActive = computed(() => {
     const f = this.store.filters();
     return !!f.search || f.category !== 'All' || !!f.month;
