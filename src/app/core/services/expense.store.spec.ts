@@ -149,4 +149,8 @@ describe('ExpenseStore', () => {
     expect(days).toBe(29);
     expect(to).toBe(toDateStr(new Date()));
   });
+
+  it('this-year preset starts on 1 January', () => {
+    expect(store.presetRange('thisYear').from).toBe(`${new Date().getFullYear()}-01-01`);
+  });
 });

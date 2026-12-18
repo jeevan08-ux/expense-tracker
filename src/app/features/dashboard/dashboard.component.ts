@@ -7,7 +7,7 @@ import { debounceTime, distinctUntilChanged } from 'rxjs/operators';
 import { BaseChartDirective } from 'ng2-charts';
 import { ChartConfiguration, ChartData } from 'chart.js';
 import { AuthService } from '../../core/services/auth.service';
-import { ExpenseStore, SortKey } from '../../core/services/expense.store';
+import { ExpenseStore, SortKey, Preset } from '../../core/services/expense.store';
 import { CATEGORIES, Expense, NewExpense } from '../../core/models/expense.model';
 import { ExpenseModalComponent } from '../../shared/expense-modal.component';
 import { BudgetPanelComponent } from './budget-panel.component';
@@ -29,6 +29,11 @@ const COLORS: Record<string, string> = {
 export function monthLabel(key: string): string {
   const [y, m] = key.split('-').map(Number);
   return new Date(y, m - 1, 1).toLocaleDateString('en-IN', { month: 'short', year: 'numeric' });
+}
+
+export function dayLabel(s: string): string {
+  const [y, m, d] = s.split('-').map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
 @Component({
@@ -135,23 +140,51 @@ export function monthLabel(key: string): string {
       </section>
 
       <!-- Filters -->
-      <section class="card flex flex-wrap items-center gap-3">
-        <input [formControl]="search" placeholder="Search title or note..." class="field sm:w-64" />
-        <select class="field w-auto" (change)="store.setFilter({ category: $any($event.target).value })">
-          <option value="All" [selected]="store.filters().category === 'All'">All categories</option>
-          @for (c of categories; track c) {
-            <option [value]="c" [selected]="store.filters().category === c">{{ c }}</option>
+      <section class="card space-y-4">
+        <div class="flex flex-wrap items-center gap-3">
+          <input [formControl]="search" placeholder="Search title or note..." class="field sm:w-64" />
+          <select class="field w-auto" (change)="store.setFilter({ category: $any($event.target).value })">
+            <option value="All" [selected]="store.filters().category === 'All'">All categories</option>
+            @for (c of categories; track c) {
+              <option [value]="c" [selected]="store.filters().category === c">{{ c }}</option>
+            }
+          </select>
+          <select class="field w-auto" (change)="store.setFilter({ month: $any($event.target).value })">
+            <option value="" [selected]="!store.filters().month">All months</option>
+            @for (m of store.months(); track m) {
+              <option [value]="m" [selected]="store.filters().month === m">{{ monthLabel(m) }}</option>
+            }
+          </select>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-x-4 gap-y-3 pt-4 border-t border-slate-200 dark:border-slate-700">
+          <label class="flex items-center gap-2 text-sm text-slate-500">
+            From
+            <input type="date" class="field w-auto dark:[color-scheme:dark]"
+                  [value]="store.filters().from" [max]="store.filters().to || null"
+                  (change)="store.setFilter({ from: $any($event.target).value })" />
+          </label>
+          <label class="flex items-center gap-2 text-sm text-slate-500">
+            To
+            <input type="date" class="field w-auto dark:[color-scheme:dark]"
+                  [value]="store.filters().to" [min]="store.filters().from || null"
+                  (change)="store.setFilter({ to: $any($event.target).value })" />
+          </label>
+
+          <div class="flex flex-wrap items-center gap-2">
+            @for (p of presets; track p.key) {
+              <button type="button" (click)="store.setPreset(p.key)"
+                      class="px-3 py-1.5 rounded-full border text-xs font-medium transition"
+                      [class]="chip(p.key)" [attr.aria-pressed]="isPreset(p.key)">
+                {{ p.label }}
+              </button>
+            }
+          </div>
+
+          @if (filtersActive()) {
+            <button (click)="resetFilters()" class="text-sm text-indigo-600 sm:ml-auto">Reset filters</button>
           }
-        </select>
-        <select class="field w-auto" (change)="store.setFilter({ month: $any($event.target).value })">
-          <option value="" [selected]="!store.filters().month">All months</option>
-          @for (m of store.months(); track m) {
-            <option [value]="m" [selected]="store.filters().month === m">{{ monthLabel(m) }}</option>
-          }
-        </select>
-        @if (filtersActive()) {
-          <button (click)="resetFilters()" class="text-sm text-indigo-600">Reset filters</button>
-        }
+        </div>
       </section>
 
       <!-- Charts -->
@@ -325,13 +358,34 @@ go(id: string) { document.getElementById(id)?.scrollIntoView({ behavior: 'smooth
   });
 
   periodLabel = computed(() => {
-    const m = this.store.filters().month;
-    return m ? monthLabel(m) : 'all time';
+    const { month, from, to } = this.store.filters();
+    if (month) return monthLabel(month);
+    if (from || to) return `${from ? dayLabel(from) : 'start'} to ${to ? dayLabel(to) : 'today'}`;
+    return 'all time';
   });
+
+  presets: { key: Preset; label: string }[] = [
+    { key: 'thisMonth', label: 'This month' },
+    { key: 'last30', label: 'Last 30 days' },
+    { key: 'thisYear', label: 'This year' },
+  ];
+
+  isPreset(p: Preset): boolean {
+    const { from, to, month } = this.store.filters();
+    if (month) return false;
+    const r = this.store.presetRange(p);
+    return from === r.from && to === r.to;
+  }
+
+  chip(p: Preset): string {
+    return this.isPreset(p)
+      ? 'bg-indigo-600 text-white border-indigo-600'
+      : 'border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800';
+  }
 
   filtersActive = computed(() => {
     const f = this.store.filters();
-    return !!f.search || f.category !== 'All' || !!f.month;
+    return !!f.search || f.category !== 'All' || !!f.month || !!f.from || !!f.to;
   });
 
   doughnut = computed<ChartData<'doughnut'>>(() => {

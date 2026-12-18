@@ -4,6 +4,7 @@ import { StorageService } from './storage.service';
 import { Income, NewIncome } from '../models/income.model';
 
 export type SortKey = 'date' | 'amount' | 'title';
+export type Preset = 'thisMonth' | 'last30' | 'thisYear';
 export interface Filters { search: string; category: Category | 'All'; month: string; from: string; to: string; }
 
 export const toDateStr = (d: Date) =>
@@ -183,16 +184,18 @@ export class ExpenseStore {
 
   resetFilters() { this.setFilter({ search: '', category: 'All', month: '', from: '', to: '' }); }
 
-  setPreset(p: 'thisMonth' | 'last30' | 'thisYear') {
-    const now = new Date();
-    const y = now.getFullYear();
-    const m = now.getMonth();
-    const from =
-      p === 'thisMonth' ? new Date(y, m, 1) :
-      p === 'last30'    ? new Date(y, m, now.getDate() - 29) :
-                          new Date(y, 0, 1);
-    this.setFilter({ from: toDateStr(from), to: toDateStr(now) });
-  }
+  presetRange(p: Preset): { from: string; to: string } {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = now.getMonth();
+  const from =
+    p === 'thisMonth' ? new Date(y, m, 1) :
+    p === 'last30'    ? new Date(y, m, now.getDate() - 29) :
+                        new Date(y, 0, 1);
+  return { from: toDateStr(from), to: toDateStr(now) };
+}
+
+setPreset(p: Preset) { this.setFilter(this.presetRange(p)); }
 
   toggleSort(key: SortKey) {
     this.sort.update(s => (s.key === key ? { key, dir: s.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: 'desc' }));
