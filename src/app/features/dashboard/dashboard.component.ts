@@ -15,6 +15,8 @@ import { ThemeService } from '../../core/services/theme.service';
 import { exportExpensesExcel } from '../../core/utils/excel';
 import { Chart, ScriptableContext } from 'chart.js';
 import { IconComponent } from '../../shared/icon.component';
+import { NewIncome } from '../../core/models/income.model';
+import { IncomeModalComponent } from '../../shared/income-modal.component';
 
 Chart.defaults.font.family = 'Inter, system-ui, sans-serif';
 Chart.defaults.color = '#94a3b8';
@@ -32,7 +34,7 @@ export function monthLabel(key: string): string {
 @Component({
   selector: 'app-dashboard',
   standalone: true,
-  imports: [ReactiveFormsModule, BaseChartDirective, CurrencyPipe, DatePipe, ExpenseModalComponent, BudgetPanelComponent, IconComponent],
+  imports: [ReactiveFormsModule, BaseChartDirective, CurrencyPipe, DatePipe, ExpenseModalComponent, BudgetPanelComponent, IconComponent, IncomeModalComponent],
   template: `
   <div class="min-h-screen app-bg text-slate-800 dark:text-slate-100 flex">
   <aside class="hidden lg:flex w-64 shrink-0 flex-col gap-6 p-5 sticky top-0 h-screen border-r border-slate-200/70 dark:border-slate-800 bg-white/60 dark:bg-slate-900/50 backdrop-blur">
@@ -70,6 +72,9 @@ export function monthLabel(key: string): string {
       <app-icon name="download" />
     </button>
     <button class="icon-btn" (click)="logout()" aria-label="Logout" title="Logout"><app-icon name="logout" /></button>
+    <button class="icon-btn flex items-center gap-1.5 text-sm px-3" (click)="showIncomeModal.set(true)">
+      <app-icon name="plus" /> Add income
+    </button>
     <button class="btn-primary flex items-center gap-1.5" (click)="openAdd()"><app-icon name="plus" /> Add expense</button>
   </div>
 </header>
@@ -200,6 +205,10 @@ export function monthLabel(key: string): string {
     <app-expense-modal [expense]="editing()" (saved)="onSave($event)" (closed)="showModal.set(false)" />
   }
 
+  @if (showIncomeModal()) {
+    <app-income-modal (saved)="onSaveIncome($event)" (closed)="showIncomeModal.set(false)" />
+  }
+
   @if (store.lastDeleted(); as d) {
     <div class="fixed bottom-6 left-1/2 -translate-x-1/2 bg-slate-800 text-white rounded-lg shadow-lg px-4 py-3 flex items-center gap-4 text-sm">
       <span>Deleted "{{ d.title }}"</span>
@@ -216,6 +225,7 @@ export class DashboardComponent {
   monthLabel = monthLabel;
 
   showModal = signal(false);
+  showIncomeModal = signal(false);
   editing = signal<Expense | null>(null);
 
   search = new FormControl('', { nonNullable: true });
@@ -323,6 +333,11 @@ go(id: string) { document.getElementById(id)?.scrollIntoView({ behavior: 'smooth
     if (e) this.store.update(e.id, data);
     else this.store.add(data);
     this.showModal.set(false);
+  }
+
+  onSaveIncome(data: NewIncome) {
+    this.store.addIncome(data);
+    this.showIncomeModal.set(false);
   }
 
   logout() { this.auth.logout(); this.router.navigate(['/login']); }
