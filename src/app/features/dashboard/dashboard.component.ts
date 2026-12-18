@@ -159,13 +159,13 @@ export function monthLabel(key: string): string {
         <div class="card">
           <h2 class="font-semibold mb-2">By category</h2>
           @if (store.filtered().length) {
-            <div class="h-64"><canvas baseChart [data]="doughnut()" [options]="doughnutOpts" type="doughnut"></canvas></div>
+            <div class="h-72"><canvas baseChart [data]="doughnut()" [options]="doughnutOpts" type="doughnut"></canvas></div>
           } @else { <p class="h-64 flex items-center justify-center text-slate-400">No data to chart</p> }
         </div>
         <div class="card">
           <h2 class="font-semibold mb-2">Income vs expenses</h2>
           @if (store.chartMonths().length) {
-            <div class="h-64"><canvas baseChart [data]="trend()" [options]="lineOpts" type="line"></canvas></div>
+            <div class="h-72"><canvas baseChart [data]="trend()" [options]="lineOpts" type="line"></canvas></div>
           } @else { <p class="h-64 flex items-center justify-center text-slate-400">No data to chart</p> }
         </div>
       </section>
@@ -385,14 +385,34 @@ go(id: string) { document.getElementById(id)?.scrollIntoView({ behavior: 'smooth
 
   doughnutOpts: ChartConfiguration<'doughnut'>['options'] = {
   responsive: true, maintainAspectRatio: false, cutout: '70%',
-  plugins: { legend: { position: 'bottom', labels: { usePointStyle: true, boxWidth: 8, padding: 16 } } },
+  plugins: { legend: { position: 'bottom', labels: { usePointStyle: true, boxWidth: 8, boxHeight: 8, padding: 18 } } },
 };
 
   lineOpts: ChartConfiguration<'line'>['options'] = {
-  responsive: true, maintainAspectRatio: false,
-  plugins: { legend: { display: true, position: 'top', align: 'end', labels: { usePointStyle: true, boxWidth: 8 } } },
-  scales: { x: { grid: { display: false } }, y: { beginAtZero: true, border: { display: false } } },
-};
+    responsive: true,
+    maintainAspectRatio: false,
+    layout: { padding: { top: 4, right: 12, bottom: 4, left: 4 } },
+    plugins: {
+      legend: {
+        display: true,
+        position: 'top',
+        align: 'end',
+        labels: { usePointStyle: true, boxWidth: 8, boxHeight: 8, padding: 20 },
+      },
+    },
+    scales: {
+      x: { offset: true, grid: { display: false }, ticks: { padding: 8 } },
+      y: {
+        beginAtZero: true,
+        border: { display: false },
+        ticks: {
+          maxTicksLimit: 6,
+          padding: 10,
+          callback: (v) => (Number(v) >= 1000 ? Number(v) / 1000 + 'k' : String(v)),
+        },
+      },
+    },
+  };
 
 
 

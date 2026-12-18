@@ -210,5 +210,22 @@ seed() {
     } as Expense;
   }));
   this.budgets.set({ Food: 2500, Travel: 3000, Shopping: 2000 });
+
+  this.incomes.set([
+    ...Array.from({ length: 3 }, (_, i) => ({
+      id: crypto.randomUUID(),
+      source: 'Salary',
+      amount: 40000,
+      date: toDateStr(new Date(now.getFullYear(), now.getMonth() - i, 1)),
+      createdAt: Date.now() + i,
+    } as Income)),
+    {
+      id: crypto.randomUUID(),
+      source: 'Freelance project',
+      amount: 8000,
+      date: toDateStr(new Date(now.getFullYear(), now.getMonth() - 1, 15)),
+      createdAt: Date.now() + 10,
+    } as Income,
+  ]);
 }
 }
