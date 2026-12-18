@@ -163,8 +163,8 @@ export function monthLabel(key: string): string {
           } @else { <p class="h-64 flex items-center justify-center text-slate-400">No data to chart</p> }
         </div>
         <div class="card">
-          <h2 class="font-semibold mb-2">Monthly trend</h2>
-          @if (store.months().length) {
+          <h2 class="font-semibold mb-2">Income vs expenses</h2>
+          @if (store.chartMonths().length) {
             <div class="h-64"><canvas baseChart [data]="trend()" [options]="lineOpts" type="line"></canvas></div>
           } @else { <p class="h-64 flex items-center justify-center text-slate-400">No data to chart</p> }
         </div>
@@ -342,28 +342,46 @@ go(id: string) { document.getElementById(id)?.scrollIntoView({ behavior: 'smooth
   };
 });
 
-  trend = computed<ChartData<'line'>>(() => ({
-  labels: Object.keys(this.store.byMonth()).map(monthLabel),
-  datasets: [{
-    label: 'Spent per month',
-    data: Object.values(this.store.byMonth()),
-    borderColor: '#6366f1',
-    borderWidth: 2.5,
-    tension: 0.35,
-    fill: true,
-    pointRadius: 3,
-    pointHoverRadius: 6,
-    pointBackgroundColor: '#6366f1',
-    backgroundColor: (c: ScriptableContext<'line'>) => {
-      const { ctx, chartArea } = c.chart;
-      if (!chartArea) return 'rgba(99,102,241,.2)';
-      const g = ctx.createLinearGradient(0, chartArea.top, 0, chartArea.bottom);
-      g.addColorStop(0, 'rgba(99,102,241,.35)');
-      g.addColorStop(1, 'rgba(99,102,241,0)');
-      return g;
-    },
-  }],
-}));
+  trend = computed<ChartData<'line'>>(() => {
+  const months = this.store.chartMonths();
+  const spent = this.store.byMonth();
+  const earned = this.store.incomeByMonth();
+  return {
+    labels: months.map(monthLabel),
+    datasets: [
+      {
+        label: 'Expenses',
+        data: months.map(m => spent[m] ?? 0),
+        borderColor: '#6366f1',
+        borderWidth: 2.5,
+        tension: 0.35,
+        fill: true,
+        pointRadius: 3,
+        pointHoverRadius: 6,
+        pointBackgroundColor: '#6366f1',
+        backgroundColor: (c: ScriptableContext<'line'>) => {
+          const { ctx, chartArea } = c.chart;
+          if (!chartArea) return 'rgba(99,102,241,.2)';
+          const g = ctx.createLinearGradient(0, chartArea.top, 0, chartArea.bottom);
+          g.addColorStop(0, 'rgba(99,102,241,.35)');
+          g.addColorStop(1, 'rgba(99,102,241,0)');
+          return g;
+        },
+      },
+      {
+        label: 'Income',
+        data: months.map(m => earned[m] ?? 0),
+        borderColor: '#10b981',
+        borderWidth: 2.5,
+        tension: 0.35,
+        fill: false,
+        pointRadius: 3,
+        pointHoverRadius: 6,
+        pointBackgroundColor: '#10b981',
+      },
+    ],
+  };
+});
 
   doughnutOpts: ChartConfiguration<'doughnut'>['options'] = {
   responsive: true, maintainAspectRatio: false, cutout: '70%',
@@ -372,9 +390,11 @@ go(id: string) { document.getElementById(id)?.scrollIntoView({ behavior: 'smooth
 
   lineOpts: ChartConfiguration<'line'>['options'] = {
   responsive: true, maintainAspectRatio: false,
-  plugins: { legend: { display: false } },
+  plugins: { legend: { display: true, position: 'top', align: 'end', labels: { usePointStyle: true, boxWidth: 8 } } },
   scales: { x: { grid: { display: false } }, y: { beginAtZero: true, border: { display: false } } },
 };
+
+
 
   constructor() {
     this.search.valueChanges

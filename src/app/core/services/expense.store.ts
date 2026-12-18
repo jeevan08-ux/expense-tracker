@@ -97,6 +97,15 @@ export class ExpenseStore {
     return Object.fromEntries(Object.entries(m).sort(([a], [b]) => a.localeCompare(b)));
   });
 
+  readonly incomeByMonth = computed(() => {
+    const m: Record<string, number> = {};
+    this.incomes().forEach(i => { const k = i.date.slice(0, 7); m[k] = (m[k] ?? 0) + i.amount; });
+    return m;
+  });
+
+  readonly chartMonths = computed(() =>
+    [...new Set([...Object.keys(this.byMonth()), ...Object.keys(this.incomeByMonth())])].sort());
+
   readonly monthDelta = computed(() => {
     const keys = Object.keys(this.byMonth());
     if (keys.length < 2) return null;

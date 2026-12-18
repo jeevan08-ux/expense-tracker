@@ -92,4 +92,17 @@ describe('ExpenseStore', () => {
   it('savings rate is null when there is no income', () => {
     expect(store.savingsRate()).toBeNull();
   });
+
+  it('groups income by month', () => {
+    store.addIncome({ source: 'Salary', amount: 1000, date: '2026-11-05' });
+    store.addIncome({ source: 'Bonus', amount: 500, date: '2026-11-20' });
+    store.addIncome({ source: 'Salary', amount: 1000, date: '2026-12-05' });
+    expect(store.incomeByMonth()).toEqual({ '2026-11': 1500, '2026-12': 1000 });
+  });
+
+  it('chart months combine expense and income months in order', () => {
+    store.add(make({ date: '2026-10-10' }));
+    store.addIncome({ source: 'Salary', amount: 1000, date: '2026-12-05' });
+    expect(store.chartMonths()).toEqual(['2026-10', '2026-12']);
+  });
 });
