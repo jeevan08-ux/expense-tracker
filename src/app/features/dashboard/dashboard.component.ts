@@ -100,12 +100,20 @@ export function dayLabel(s: string): string {
     </p>
   </div>
   <div class="card animate-fade-up" style="animation-delay:.15s">
-    <p class="text-sm text-slate-500">vs last month</p>
-    @if (store.monthDelta(); as d) {
-      <p class="text-3xl font-semibold mt-1" [class]="d > 0 ? 'text-red-500' : 'text-emerald-500'">
-        {{ d > 0 ? '▲' : '▼' }} {{ abs(d) }}%
-      </p>
-    } @else { <p class="text-3xl font-semibold mt-1 text-slate-400">-</p> }
+    <p class="text-sm text-slate-500">vs last month <span class="text-xs">({{ comparisonLabel() }})</span></p>
+    @if (store.monthComparison(); as c) {
+      @if (c.delta !== null) {
+        <p class="text-3xl font-semibold mt-1" [class]="deltaClass(c.delta!)">
+          {{ c.delta! > 0 ? '▲ ' : c.delta! < 0 ? '▼ ' : '' }}{{ abs(c.delta!) }}%
+        </p>
+        <p class="text-xs text-slate-500 mt-1">
+          {{ c.current | currency:'INR':'symbol':'1.0-0' }} vs {{ c.previous | currency:'INR':'symbol':'1.0-0' }} last month
+        </p>
+      } @else {
+        <p class="text-3xl font-semibold mt-1 text-slate-400">-</p>
+        <p class="text-xs text-slate-500 mt-1">No spending last month to compare</p>
+      }
+    }
   </div>
 </section>
 
@@ -364,6 +372,16 @@ go(id: string) { document.getElementById(id)?.scrollIntoView({ behavior: 'smooth
     if (from || to) return `${from ? dayLabel(from) : 'start'} to ${to ? dayLabel(to) : 'today'}`;
     return 'all time';
   });
+
+  comparisonLabel = computed(() => {
+    const c = this.store.monthComparison();
+    const month = new Date().toLocaleDateString('en-IN', { month: 'short' });
+    return `1–${c.day} ${month}`;
+  });
+
+  deltaClass(d: number): string {
+    return d > 0 ? 'text-red-500' : d < 0 ? 'text-emerald-500' : 'text-slate-500 dark:text-slate-300';
+  }
 
   presets: { key: Preset; label: string }[] = [
     { key: 'thisMonth', label: 'This month' },
