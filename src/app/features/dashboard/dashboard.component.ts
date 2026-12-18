@@ -15,6 +15,8 @@ import { ThemeService } from '../../core/services/theme.service';
 import { exportExpensesExcel } from '../../core/utils/excel';
 import { Chart, ScriptableContext } from 'chart.js';
 import { IconComponent } from '../../shared/icon.component';
+import { NewIncome } from '../../core/models/income.model';
+import { IncomeModalComponent } from '../../shared/income-modal.component';
 
 Chart.defaults.font.family = 'Inter, system-ui, sans-serif';
 Chart.defaults.color = '#94a3b8';
@@ -32,7 +34,7 @@ export function monthLabel(key: string): string {
 @Component({
   selector: 'app-dashboard',
   standalone: true,
-  imports: [ReactiveFormsModule, BaseChartDirective, CurrencyPipe, DatePipe, ExpenseModalComponent, BudgetPanelComponent, IconComponent],
+  imports: [ReactiveFormsModule, BaseChartDirective, CurrencyPipe, DatePipe, ExpenseModalComponent, BudgetPanelComponent, IconComponent, IncomeModalComponent],
   template: `
   <div class="min-h-screen app-bg text-slate-800 dark:text-slate-100 flex">
   <aside class="hidden lg:flex w-64 shrink-0 flex-col gap-6 p-5 sticky top-0 h-screen border-r border-slate-200/70 dark:border-slate-800 bg-white/60 dark:bg-slate-900/50 backdrop-blur">
@@ -70,6 +72,9 @@ export function monthLabel(key: string): string {
       <app-icon name="download" />
     </button>
     <button class="icon-btn" (click)="logout()" aria-label="Logout" title="Logout"><app-icon name="logout" /></button>
+    <button class="icon-btn flex items-center gap-1.5 text-sm px-3" (click)="showIncomeModal.set(true)">
+      <app-icon name="plus" /> Add income
+    </button>
     <button class="btn-primary flex items-center gap-1.5" (click)="openAdd()"><app-icon name="plus" /> Add expense</button>
   </div>
 </header>
@@ -99,6 +104,36 @@ export function monthLabel(key: string): string {
   </div>
 </section>
 
+      <!-- Income summary -->
+      <section class="grid sm:grid-cols-3 gap-4">
+        <div class="card animate-fade-up">
+          <p class="text-sm text-slate-500">Income <span class="text-xs">({{ periodLabel() }})</span></p>
+          <p class="text-3xl font-semibold mt-1 text-emerald-600 dark:text-emerald-400">
+            {{ store.totalIncome() | currency:'INR':'symbol':'1.0-0' }}
+          </p>
+        </div>
+
+        <div class="card animate-fade-up" style="animation-delay:.05s">
+          <p class="text-sm text-slate-500">Net balance <span class="text-xs">({{ periodLabel() }})</span></p>
+          <p class="text-3xl font-semibold mt-1"
+            [class]="store.netBalance() < 0 ? 'text-red-500' : 'text-slate-800 dark:text-slate-100'">
+            {{ store.netBalance() | currency:'INR':'symbol':'1.0-0' }}
+          </p>
+        </div>
+
+        <div class="card animate-fade-up" style="animation-delay:.1s">
+          <p class="text-sm text-slate-500">Savings rate</p>
+          @if (store.savingsRate() !== null) {
+            <p class="text-3xl font-semibold mt-1"
+              [class]="store.savingsRate()! < 0 ? 'text-red-500' : 'text-emerald-600 dark:text-emerald-400'">
+              {{ store.savingsRate() }}%
+            </p>
+          } @else {
+            <p class="text-3xl font-semibold mt-1 text-slate-400">-</p>
+          }
+        </div>
+      </section>
+
       <!-- Filters -->
       <section class="card flex flex-wrap items-center gap-3">
         <input [formControl]="search" placeholder="Search title or note..." class="field sm:w-64" />
@@ -124,18 +159,49 @@ export function monthLabel(key: string): string {
         <div class="card">
           <h2 class="font-semibold mb-2">By category</h2>
           @if (store.filtered().length) {
-            <div class="h-64"><canvas baseChart [data]="doughnut()" [options]="doughnutOpts" type="doughnut"></canvas></div>
+            <div class="h-72"><canvas baseChart [data]="doughnut()" [options]="doughnutOpts" type="doughnut"></canvas></div>
           } @else { <p class="h-64 flex items-center justify-center text-slate-400">No data to chart</p> }
         </div>
         <div class="card">
-          <h2 class="font-semibold mb-2">Monthly trend</h2>
-          @if (store.months().length) {
-            <div class="h-64"><canvas baseChart [data]="trend()" [options]="lineOpts" type="line"></canvas></div>
+          <h2 class="font-semibold mb-2">Income vs expenses</h2>
+          @if (store.chartMonths().length) {
+            <div class="h-72"><canvas baseChart [data]="trend()" [options]="lineOpts" type="line"></canvas></div>
           } @else { <p class="h-64 flex items-center justify-center text-slate-400">No data to chart</p> }
         </div>
       </section>
 
       <div id="budgets"><app-budget-panel /></div>
+
+      <!-- Income list -->
+      <section class="card">
+        <div class="flex items-center justify-between mb-2">
+          <h2 class="font-semibold">
+            Income <span class="text-xs font-normal text-slate-500">({{ periodLabel() }})</span>
+          </h2>
+          <button class="text-sm text-indigo-600" (click)="showIncomeModal.set(true)">+ Add</button>
+        </div>
+
+        <div class="max-h-64 overflow-y-auto divide-y dark:divide-slate-700">
+          @for (i of store.incomeList(); track i.id) {
+            <div class="flex items-center justify-between py-2 text-sm">
+              <div class="min-w-0">
+                <p class="font-medium truncate">{{ i.source }}</p>
+                <p class="text-xs text-slate-500">
+                  {{ i.date | date:'dd MMM yyyy' }}@if (i.note) { · {{ i.note }} }
+                </p>
+              </div>
+              <div class="flex items-center gap-4 shrink-0">
+                <span class="font-semibold text-emerald-600 dark:text-emerald-400">
+                  +{{ i.amount | currency:'INR':'symbol':'1.0-2' }}
+                </span>
+                <button (click)="store.removeIncome(i.id)" class="text-red-500" aria-label="Delete income">Delete</button>
+              </div>
+            </div>
+          } @empty {
+            <p class="py-6 text-center text-slate-400 text-sm">No income recorded for this period.</p>
+          }
+        </div>
+      </section>
 
       <!-- Table -->
       <section id="transactions" class="card overflow-x-auto">
@@ -200,6 +266,10 @@ export function monthLabel(key: string): string {
     <app-expense-modal [expense]="editing()" (saved)="onSave($event)" (closed)="showModal.set(false)" />
   }
 
+  @if (showIncomeModal()) {
+    <app-income-modal (saved)="onSaveIncome($event)" (closed)="showIncomeModal.set(false)" />
+  }
+
   @if (store.lastDeleted(); as d) {
     <div class="fixed bottom-6 left-1/2 -translate-x-1/2 bg-slate-800 text-white rounded-lg shadow-lg px-4 py-3 flex items-center gap-4 text-sm">
       <span>Deleted "{{ d.title }}"</span>
@@ -216,6 +286,7 @@ export class DashboardComponent {
   monthLabel = monthLabel;
 
   showModal = signal(false);
+  showIncomeModal = signal(false);
   editing = signal<Expense | null>(null);
 
   search = new FormControl('', { nonNullable: true });
@@ -252,6 +323,12 @@ go(id: string) { document.getElementById(id)?.scrollIntoView({ behavior: 'smooth
     const entries = Object.entries(this.store.byCategory());
     return entries.length ? entries.sort((a, b) => b[1] - a[1])[0][0] : '-';
   });
+
+  periodLabel = computed(() => {
+    const m = this.store.filters().month;
+    return m ? monthLabel(m) : 'all time';
+  });
+
   filtersActive = computed(() => {
     const f = this.store.filters();
     return !!f.search || f.category !== 'All' || !!f.month;
@@ -265,39 +342,79 @@ go(id: string) { document.getElementById(id)?.scrollIntoView({ behavior: 'smooth
   };
 });
 
-  trend = computed<ChartData<'line'>>(() => ({
-  labels: Object.keys(this.store.byMonth()).map(monthLabel),
-  datasets: [{
-    label: 'Spent per month',
-    data: Object.values(this.store.byMonth()),
-    borderColor: '#6366f1',
-    borderWidth: 2.5,
-    tension: 0.35,
-    fill: true,
-    pointRadius: 3,
-    pointHoverRadius: 6,
-    pointBackgroundColor: '#6366f1',
-    backgroundColor: (c: ScriptableContext<'line'>) => {
-      const { ctx, chartArea } = c.chart;
-      if (!chartArea) return 'rgba(99,102,241,.2)';
-      const g = ctx.createLinearGradient(0, chartArea.top, 0, chartArea.bottom);
-      g.addColorStop(0, 'rgba(99,102,241,.35)');
-      g.addColorStop(1, 'rgba(99,102,241,0)');
-      return g;
-    },
-  }],
-}));
+  trend = computed<ChartData<'line'>>(() => {
+  const months = this.store.chartMonths();
+  const spent = this.store.byMonth();
+  const earned = this.store.incomeByMonth();
+  return {
+    labels: months.map(monthLabel),
+    datasets: [
+      {
+        label: 'Expenses',
+        data: months.map(m => spent[m] ?? 0),
+        borderColor: '#6366f1',
+        borderWidth: 2.5,
+        tension: 0.35,
+        fill: true,
+        pointRadius: 3,
+        pointHoverRadius: 6,
+        pointBackgroundColor: '#6366f1',
+        backgroundColor: (c: ScriptableContext<'line'>) => {
+          const { ctx, chartArea } = c.chart;
+          if (!chartArea) return 'rgba(99,102,241,.2)';
+          const g = ctx.createLinearGradient(0, chartArea.top, 0, chartArea.bottom);
+          g.addColorStop(0, 'rgba(99,102,241,.35)');
+          g.addColorStop(1, 'rgba(99,102,241,0)');
+          return g;
+        },
+      },
+      {
+        label: 'Income',
+        data: months.map(m => earned[m] ?? 0),
+        borderColor: '#10b981',
+        borderWidth: 2.5,
+        tension: 0.35,
+        fill: false,
+        pointRadius: 3,
+        pointHoverRadius: 6,
+        pointBackgroundColor: '#10b981',
+      },
+    ],
+  };
+});
 
   doughnutOpts: ChartConfiguration<'doughnut'>['options'] = {
   responsive: true, maintainAspectRatio: false, cutout: '70%',
-  plugins: { legend: { position: 'bottom', labels: { usePointStyle: true, boxWidth: 8, padding: 16 } } },
+  plugins: { legend: { position: 'bottom', labels: { usePointStyle: true, boxWidth: 8, boxHeight: 8, padding: 18 } } },
 };
 
   lineOpts: ChartConfiguration<'line'>['options'] = {
-  responsive: true, maintainAspectRatio: false,
-  plugins: { legend: { display: false } },
-  scales: { x: { grid: { display: false } }, y: { beginAtZero: true, border: { display: false } } },
-};
+    responsive: true,
+    maintainAspectRatio: false,
+    layout: { padding: { top: 4, right: 12, bottom: 4, left: 4 } },
+    plugins: {
+      legend: {
+        display: true,
+        position: 'top',
+        align: 'end',
+        labels: { usePointStyle: true, boxWidth: 8, boxHeight: 8, padding: 20 },
+      },
+    },
+    scales: {
+      x: { offset: true, grid: { display: false }, ticks: { padding: 8 } },
+      y: {
+        beginAtZero: true,
+        border: { display: false },
+        ticks: {
+          maxTicksLimit: 6,
+          padding: 10,
+          callback: (v) => (Number(v) >= 1000 ? Number(v) / 1000 + 'k' : String(v)),
+        },
+      },
+    },
+  };
+
+
 
   constructor() {
     this.search.valueChanges
@@ -323,6 +440,11 @@ go(id: string) { document.getElementById(id)?.scrollIntoView({ behavior: 'smooth
     if (e) this.store.update(e.id, data);
     else this.store.add(data);
     this.showModal.set(false);
+  }
+
+  onSaveIncome(data: NewIncome) {
+    this.store.addIncome(data);
+    this.showIncomeModal.set(false);
   }
 
   logout() { this.auth.logout(); this.router.navigate(['/login']); }

@@ -65,4 +65,44 @@ describe('ExpenseStore', () => {
   it('formats local dates without timezone shift', () => {
     expect(toDateStr(new Date(2026, 0, 5))).toBe('2026-01-05');
   });
+
+  it('adds income and computes net balance and savings rate', () => {
+    store.add(make({ amount: 300 }));
+    store.addIncome({ source: 'Salary', amount: 1000, date: '2026-12-01' });
+    expect(store.totalIncome()).toBe(1000);
+    expect(store.netBalance()).toBe(700);
+    expect(store.savingsRate()).toBe(70);
+  });
+
+  it('net balance ignores category filters', () => {
+    store.add(make({ amount: 300, category: 'Food' }));
+    store.add(make({ amount: 200, category: 'Travel' }));
+    store.addIncome({ source: 'Salary', amount: 1000, date: '2026-12-01' });
+    store.setFilter({ category: 'Food' });
+    expect(store.netBalance()).toBe(500);
+  });
+
+  it('limits income to the selected month', () => {
+    store.addIncome({ source: 'Salary', amount: 1000, date: '2026-11-01' });
+    store.addIncome({ source: 'Salary', amount: 1000, date: '2026-12-01' });
+    store.setFilter({ month: '2026-12' });
+    expect(store.totalIncome()).toBe(1000);
+  });
+
+  it('savings rate is null when there is no income', () => {
+    expect(store.savingsRate()).toBeNull();
+  });
+
+  it('groups income by month', () => {
+    store.addIncome({ source: 'Salary', amount: 1000, date: '2026-11-05' });
+    store.addIncome({ source: 'Bonus', amount: 500, date: '2026-11-20' });
+    store.addIncome({ source: 'Salary', amount: 1000, date: '2026-12-05' });
+    expect(store.incomeByMonth()).toEqual({ '2026-11': 1500, '2026-12': 1000 });
+  });
+
+  it('chart months combine expense and income months in order', () => {
+    store.add(make({ date: '2026-10-10' }));
+    store.addIncome({ source: 'Salary', amount: 1000, date: '2026-12-05' });
+    expect(store.chartMonths()).toEqual(['2026-10', '2026-12']);
+  });
 });
