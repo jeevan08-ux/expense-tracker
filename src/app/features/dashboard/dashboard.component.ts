@@ -140,52 +140,53 @@ export function dayLabel(s: string): string {
       </section>
 
       <!-- Filters -->
-      <section class="card space-y-4">
-        <div class="flex flex-wrap items-center gap-3">
-          <input [formControl]="search" placeholder="Search title or note..." class="field sm:w-64" />
-          <select class="field w-auto" (change)="store.setFilter({ category: $any($event.target).value })">
-            <option value="All" [selected]="store.filters().category === 'All'">All categories</option>
-            @for (c of categories; track c) {
-              <option [value]="c" [selected]="store.filters().category === c">{{ c }}</option>
-            }
-          </select>
-          <select class="field w-auto" (change)="store.setFilter({ month: $any($event.target).value })">
-            <option value="" [selected]="!store.filters().month">All months</option>
-            @for (m of store.months(); track m) {
-              <option [value]="m" [selected]="store.filters().month === m">{{ monthLabel(m) }}</option>
-            }
-          </select>
-        </div>
+<section class="card space-y-4">
+  <div class="flex flex-wrap items-center gap-3">
+    <input [formControl]="search" placeholder="Search title or note..." class="field flex-1 min-w-[200px]" />
+    <select class="field w-auto" (change)="store.setFilter({ category: $any($event.target).value })">
+      <option value="All" [selected]="store.filters().category === 'All'">All categories</option>
+      @for (c of categories; track c) {
+        <option [value]="c" [selected]="store.filters().category === c">{{ c }}</option>
+      }
+    </select>
+    <select class="field w-auto" (change)="store.setFilter({ month: $any($event.target).value })">
+      <option value="" [selected]="!store.filters().month">All months</option>
+      @for (m of store.months(); track m) {
+        <option [value]="m" [selected]="store.filters().month === m">{{ monthLabel(m) }}</option>
+      }
+    </select>
+    @if (filtersActive()) {
+      <button (click)="resetFilters()" class="text-sm text-indigo-600 px-2">Reset filters</button>
+    }
+  </div>
 
-        <div class="flex flex-wrap items-center gap-x-4 gap-y-3 pt-4 border-t border-slate-200 dark:border-slate-700">
-          <label class="flex items-center gap-2 text-sm text-slate-500">
-            From
-            <input type="date" class="field w-auto dark:[color-scheme:dark]"
-                  [value]="store.filters().from" [max]="store.filters().to || null"
-                  (change)="store.setFilter({ from: $any($event.target).value })" />
-          </label>
-          <label class="flex items-center gap-2 text-sm text-slate-500">
-            To
-            <input type="date" class="field w-auto dark:[color-scheme:dark]"
-                  [value]="store.filters().to" [min]="store.filters().from || null"
-                  (change)="store.setFilter({ to: $any($event.target).value })" />
-          </label>
+  <div class="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 pt-4 border-t border-slate-200 dark:border-slate-700">
+    <div class="flex flex-wrap items-center gap-x-4 gap-y-3">
+      <label class="flex items-center gap-2 text-sm text-slate-500">
+        From
+        <input type="date" class="field w-auto dark:[color-scheme:dark]"
+               [value]="store.filters().from" [max]="store.filters().to || null"
+               (change)="store.setFilter({ from: $any($event.target).value })" />
+      </label>
+      <label class="flex items-center gap-2 text-sm text-slate-500">
+        To
+        <input type="date" class="field w-auto dark:[color-scheme:dark]"
+               [value]="store.filters().to" [min]="store.filters().from || null"
+               (change)="store.setFilter({ to: $any($event.target).value })" />
+      </label>
+    </div>
 
-          <div class="flex flex-wrap items-center gap-2">
-            @for (p of presets; track p.key) {
-              <button type="button" (click)="store.setPreset(p.key)"
-                      class="px-3 py-1.5 rounded-full border text-xs font-medium transition"
-                      [class]="chip(p.key)" [attr.aria-pressed]="isPreset(p.key)">
-                {{ p.label }}
-              </button>
-            }
-          </div>
-
-          @if (filtersActive()) {
-            <button (click)="resetFilters()" class="text-sm text-indigo-600 sm:ml-auto">Reset filters</button>
-          }
-        </div>
-      </section>
+    <div class="flex flex-wrap items-center gap-2">
+      @for (p of presets; track p.key) {
+        <button type="button" (click)="store.setPreset(p.key)"
+                class="px-3 py-1.5 rounded-full border text-xs font-medium transition"
+                [class]="chip(p.key)" [attr.aria-pressed]="isPreset(p.key)">
+          {{ p.label }}
+        </button>
+      }
+    </div>
+  </div>
+</section>
 
       <!-- Charts -->
       <section class="grid lg:grid-cols-2 gap-6">
