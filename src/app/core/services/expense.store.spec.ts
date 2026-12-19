@@ -1,9 +1,17 @@
 import { TestBed } from '@angular/core/testing';
 import { ExpenseStore, toDateStr } from './expense.store';
-import { NewExpense } from '../models/expense.model';
+import { Budgets, Expense, NewExpense } from '../models/expense.model';
+import { Income } from '../models/income.model';
+import { createBackup, parseBackup } from '../utils/backup';
 
 const make = (o: Partial<NewExpense> = {}): NewExpense =>
   ({ title: 'Lunch', amount: 100, category: 'Food', date: '2026-12-01', ...o });
+
+const exp = (id: string, amount = 50): Expense =>
+  ({ id, title: 'T' + id, amount, category: 'Travel', date: '2026-12-02', createdAt: 1 });
+
+const backupOf = (expenses: Expense[], incomes: Income[] = [], budgets: Budgets = {}) =>
+  createBackup(expenses, incomes, budgets);
 
 describe('ExpenseStore', () => {
   let store: ExpenseStore;
@@ -152,5 +160,77 @@ describe('ExpenseStore', () => {
 
   it('this-year preset starts on 1 January', () => {
     expect(store.presetRange('thisYear').from).toBe(`${new Date().getFullYear()}-01-01`);
+  });
+
+  it('exports current data as a backup', () => {
+    store.add(make({ amount: 100 }));
+    store.addIncome({ source: 'Salary', amount: 1000, date: '2026-12-01' });
+    store.setBudget('Food', 2500);
+    const b = store.exportData();
+    expect(b.app).toBe('ExpenseIQ');
+    expect(b.expenses.length).toBe(1);
+    expect(b.incomes.length).toBe(1);
+    expect(b.budgets).toEqual({ Food: 2500 });
+  });
+
+  it('hasData reflects whether anything is stored', () => {
+    expect(store.hasData()).toBe(false);
+    store.add(make());
+    expect(store.hasData()).toBe(true);
+  });
+
+  it('replace restore swaps everything', () => {
+    store.add(make({ title: 'Old' }));
+    store.addIncome({ source: 'Old', amount: 5, date: '2026-12-01' });
+    const r = store.restore(backupOf([exp('x1')]), 'replace');
+    expect(r).toEqual({ expenses: 1, incomes: 0 });
+    expect(store.sorted().map(e => e.id)).toEqual(['x1']);
+    expect(store.totalIncome()).toBe(0);
+  });
+
+  it('merge restore adds new records and keeps existing ones', () => {
+    store.add(make({ title: 'Mine' }));
+    const r = store.restore(backupOf([exp('x1'), exp('x2')]), 'merge');
+    expect(r).toEqual({ expenses: 2, incomes: 0 });
+    expect(store.sorted().length).toBe(3);
+  });
+
+  it('merge restore skips ids that already exist', () => {
+    store.restore(backupOf([exp('x1', 50)]), 'replace');
+    const r = store.restore(backupOf([exp('x1', 999)]), 'merge');
+    expect(r.expenses).toBe(0);
+    expect(store.total()).toBe(50);
+  });
+
+  it('merge restore never overwrites an existing budget', () => {
+    store.setBudget('Food', 1000);
+    store.restore(backupOf([], [], { Food: 5, Travel: 3000 }), 'merge');
+    expect(store.budgets()).toEqual({ Food: 1000, Travel: 3000 });
+  });
+
+  it('replace restore clears the undo toast', () => {
+    store.add(make());
+    store.remove(store.sorted()[0].id);
+    expect(store.lastDeleted()).not.toBeNull();
+    store.restore(backupOf([]), 'replace');
+    expect(store.lastDeleted()).toBeNull();
+  });
+
+  it('previews how many records a merge would add', () => {
+    store.restore(backupOf([exp('x1')]), 'replace');
+    expect(store.previewMerge(backupOf([exp('x1'), exp('x2')]))).toEqual({ newExpenses: 1, newIncomes: 0 });
+  });
+
+  it('a backup exported by the store restores cleanly through the parser', () => {
+    store.add(make({ amount: 100 }));
+    store.addIncome({ source: 'Salary', amount: 1000, date: '2026-12-01' });
+    store.setBudget('Food', 2500);
+    const parsed = parseBackup(JSON.stringify(store.exportData()));
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    store.restore(parsed.data, 'replace');
+    expect(store.total()).toBe(100);
+    expect(store.totalIncome()).toBe(1000);
+    expect(store.budgets()).toEqual({ Food: 2500 });
   });
 });

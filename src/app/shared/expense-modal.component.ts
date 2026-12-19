@@ -11,7 +11,7 @@ import { toDateStr } from '../core/services/expense.store';
   template: `
   <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" (click)="closed.emit()">
     <form [formGroup]="form" (ngSubmit)="submit()" (click)="$event.stopPropagation()"
-          class="card w-full max-w-md space-y-3 text-slate-800 dark:text-slate-100" role="dialog" aria-modal="true">
+          class="card w-full max-w-md space-y-3 text-slate-800 dark:text-slate-100 bg-white dark:bg-slate-900" role="dialog" aria-modal="true">
       <h2 class="text-lg font-semibold">{{ expense() ? 'Edit expense' : 'Add expense' }}</h2>
 
       <div>

@@ -7,7 +7,6 @@ import { debounceTime, distinctUntilChanged } from 'rxjs/operators';
 import { BaseChartDirective } from 'ng2-charts';
 import { ChartConfiguration, ChartData } from 'chart.js';
 import { AuthService } from '../../core/services/auth.service';
-import { ExpenseStore, SortKey, Preset } from '../../core/services/expense.store';
 import { CATEGORIES, Expense, NewExpense } from '../../core/models/expense.model';
 import { ExpenseModalComponent } from '../../shared/expense-modal.component';
 import { BudgetPanelComponent } from './budget-panel.component';
@@ -17,6 +16,10 @@ import { Chart, ScriptableContext } from 'chart.js';
 import { IconComponent } from '../../shared/icon.component';
 import { NewIncome } from '../../core/models/income.model';
 import { IncomeModalComponent } from '../../shared/income-modal.component';
+import { downloadFile } from '../../core/utils/download';
+import { BackupFile, MAX_FILE_BYTES, backupFileName, parseBackup } from '../../core/utils/backup';
+import { ExpenseStore, Preset, RestoreMode, SortKey } from '../../core/services/expense.store';
+import { ImportDialogComponent } from '../../shared/import-dialog.component';
 
 Chart.defaults.font.family = 'Inter, system-ui, sans-serif';
 Chart.defaults.color = '#94a3b8';
@@ -39,7 +42,7 @@ export function dayLabel(s: string): string {
 @Component({
   selector: 'app-dashboard',
   standalone: true,
-  imports: [ReactiveFormsModule, BaseChartDirective, CurrencyPipe, DatePipe, ExpenseModalComponent, BudgetPanelComponent, IconComponent, IncomeModalComponent],
+  imports: [ReactiveFormsModule, BaseChartDirective, CurrencyPipe, DatePipe, ExpenseModalComponent, BudgetPanelComponent, IconComponent, IncomeModalComponent, ImportDialogComponent],
   template: `
   <div class="min-h-screen app-bg text-slate-800 dark:text-slate-100 flex">
   <aside class="hidden lg:flex w-64 shrink-0 flex-col gap-6 p-5 sticky top-0 h-screen border-r border-slate-200/70 dark:border-slate-800 bg-white/60 dark:bg-slate-900/50 backdrop-blur">
@@ -50,6 +53,7 @@ export function dayLabel(s: string): string {
     <nav class="space-y-1">
       <button class="nav-item" (click)="top()"><app-icon name="chart" /> Overview</button>
       <button class="nav-item" (click)="go('budgets')"><app-icon name="wallet" /> Budgets</button>
+      <button class="nav-item" (click)="go('data')"><app-icon name="download" /> Backup</button>
       <!-- <button class="nav-item" (click)="go('transactions')"><app-icon name="list" /> Transactions</button> -->
     </nav>
     <div class="mt-auto flex items-center gap-3 p-3 rounded-xl bg-slate-100 dark:bg-slate-800">
@@ -300,6 +304,23 @@ export function dayLabel(s: string): string {
           </div>
         }
       </section>
+
+      <!-- Backup -->
+      <section id="data" class="card">
+        <div class="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h2 class="font-semibold">Backup and restore</h2>
+            <p class="text-sm text-slate-500">Your data is stored in this browser only. Download a backup file to keep it safe.</p>
+          </div>
+          <div class="flex flex-wrap gap-3">
+            <input #fileInput type="file" accept=".json,application/json" class="hidden" (change)="onFileChosen($event)" />
+            <button class="icon-btn px-3 text-sm" (click)="fileInput.click()">Import backup</button>
+            <button class="btn-primary flex items-center gap-1.5" (click)="exportBackup()" [disabled]="!store.hasData()">
+              <app-icon name="download" /> Export backup
+            </button>
+          </div>
+        </div>
+      </section>
      </div>
   </main>
 </div>
@@ -312,12 +333,27 @@ export function dayLabel(s: string): string {
     <app-income-modal (saved)="onSaveIncome($event)" (closed)="showIncomeModal.set(false)" />
   }
 
+  @if (pendingBackup() || importErrors()) {
+    <app-import-dialog
+      [backup]="pendingBackup()" [errors]="importErrors() ?? []" [fileName]="pendingName()"
+      [preview]="preview()" [hasData]="store.hasData()"
+      (confirmed)="confirmImport($event)" (closed)="closeImport()" />
+  }
+
   @if (store.lastDeleted(); as d) {
     <div class="fixed bottom-6 left-1/2 -translate-x-1/2 bg-slate-800 text-white rounded-lg shadow-lg px-4 py-3 flex items-center gap-4 text-sm">
       <span>Deleted "{{ d.title }}"</span>
       <button (click)="store.undo()" class="text-indigo-300 font-semibold">Undo</button>
     </div>
+  }
+  
+  @if (notice(); as n) {
+    <div class="fixed bottom-20 left-1/2 -translate-x-1/2 bg-slate-800 text-white rounded-lg shadow-lg px-4 py-3 text-sm" role="status">
+      {{ n }}
+    </div>
   }`,
+
+  
 })
 export class DashboardComponent {
   store = inject(ExpenseStore);
@@ -518,6 +554,74 @@ go(id: string) { document.getElementById(id)?.scrollIntoView({ behavior: 'smooth
   onSaveIncome(data: NewIncome) {
     this.store.addIncome(data);
     this.showIncomeModal.set(false);
+  }
+
+  notice = signal<string | null>(null);
+  private noticeTimer?: ReturnType<typeof setTimeout>;
+
+  showNotice(msg: string) {
+    this.notice.set(msg);
+    clearTimeout(this.noticeTimer);
+    this.noticeTimer = setTimeout(() => this.notice.set(null), 4500);
+  }
+
+  exportBackup() {
+    const data = this.store.exportData();
+    downloadFile(JSON.stringify(data, null, 2), backupFileName(), 'application/json');
+    this.showNotice(`Backup downloaded: ${data.expenses.length} expenses, ${data.incomes.length} incomes.`);
+  }
+
+  importErrors = signal<string[] | null>(null);
+  pendingBackup = signal<BackupFile | null>(null);
+  pendingName = signal('');
+
+  preview = computed(() => {
+    const b = this.pendingBackup();
+    return b ? this.store.previewMerge(b) : null;
+  });
+
+  async onFileChosen(event: Event) {
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = ''; // lets the same file be chosen again
+    this.importErrors.set(null);
+    this.pendingBackup.set(null);
+    if (!file) return;
+
+    if (file.size > MAX_FILE_BYTES) {
+      this.importErrors.set(['The file is larger than 5 MB.']);
+      return;
+    }
+    let text: string;
+    try {
+      text = await file.text();
+    } catch {
+      this.importErrors.set(['The file could not be read.']);
+      return;
+    }
+    const result = parseBackup(text);
+    if (!result.ok) {
+      this.importErrors.set(result.errors);
+      return;
+    }
+    this.pendingName.set(file.name);
+    this.pendingBackup.set(result.data);
+  }
+
+  confirmImport(mode: RestoreMode) {
+    const data = this.pendingBackup();
+    if (!data) return;
+    const r = this.store.restore(data, mode);
+    this.closeImport();
+    this.showNotice(
+      mode === 'replace'
+        ? `Restored ${r.expenses} expenses and ${r.incomes} incomes.`
+        : `Added ${r.expenses} new expenses and ${r.incomes} new incomes.`);
+  }
+
+  closeImport() {
+    this.pendingBackup.set(null);
+    this.importErrors.set(null);
   }
 
   logout() { this.auth.logout(); this.router.navigate(['/login']); }
