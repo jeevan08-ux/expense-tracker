@@ -17,6 +17,8 @@ import { Chart, ScriptableContext } from 'chart.js';
 import { IconComponent } from '../../shared/icon.component';
 import { NewIncome } from '../../core/models/income.model';
 import { IncomeModalComponent } from '../../shared/income-modal.component';
+import { backupFileName } from '../../core/utils/backup';
+import { downloadFile } from '../../core/utils/download';
 
 Chart.defaults.font.family = 'Inter, system-ui, sans-serif';
 Chart.defaults.color = '#94a3b8';
@@ -50,6 +52,7 @@ export function dayLabel(s: string): string {
     <nav class="space-y-1">
       <button class="nav-item" (click)="top()"><app-icon name="chart" /> Overview</button>
       <button class="nav-item" (click)="go('budgets')"><app-icon name="wallet" /> Budgets</button>
+      <button class="nav-item" (click)="go('data')"><app-icon name="download" /> Backup</button>
       <!-- <button class="nav-item" (click)="go('transactions')"><app-icon name="list" /> Transactions</button> -->
     </nav>
     <div class="mt-auto flex items-center gap-3 p-3 rounded-xl bg-slate-100 dark:bg-slate-800">
@@ -300,6 +303,19 @@ export function dayLabel(s: string): string {
           </div>
         }
       </section>
+
+      <!-- Backup -->
+      <section id="data" class="card">
+        <div class="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h2 class="font-semibold">Backup and restore</h2>
+            <p class="text-sm text-slate-500">Your data is stored in this browser only. Download a backup file to keep it safe.</p>
+          </div>
+          <button class="btn-primary flex items-center gap-1.5" (click)="exportBackup()" [disabled]="!store.hasData()">
+            <app-icon name="download" /> Export backup
+          </button>
+        </div>
+      </section>
      </div>
   </main>
 </div>
@@ -317,7 +333,15 @@ export function dayLabel(s: string): string {
       <span>Deleted "{{ d.title }}"</span>
       <button (click)="store.undo()" class="text-indigo-300 font-semibold">Undo</button>
     </div>
+  }
+  
+  @if (notice(); as n) {
+    <div class="fixed bottom-20 left-1/2 -translate-x-1/2 bg-slate-800 text-white rounded-lg shadow-lg px-4 py-3 text-sm" role="status">
+      {{ n }}
+    </div>
   }`,
+
+  
 })
 export class DashboardComponent {
   store = inject(ExpenseStore);
@@ -518,6 +542,21 @@ go(id: string) { document.getElementById(id)?.scrollIntoView({ behavior: 'smooth
   onSaveIncome(data: NewIncome) {
     this.store.addIncome(data);
     this.showIncomeModal.set(false);
+  }
+
+  notice = signal<string | null>(null);
+  private noticeTimer?: ReturnType<typeof setTimeout>;
+
+  showNotice(msg: string) {
+    this.notice.set(msg);
+    clearTimeout(this.noticeTimer);
+    this.noticeTimer = setTimeout(() => this.notice.set(null), 4500);
+  }
+
+  exportBackup() {
+    const data = this.store.exportData();
+    downloadFile(JSON.stringify(data, null, 2), backupFileName(), 'application/json');
+    this.showNotice(`Backup downloaded: ${data.expenses.length} expenses, ${data.incomes.length} incomes.`);
   }
 
   logout() { this.auth.logout(); this.router.navigate(['/login']); }

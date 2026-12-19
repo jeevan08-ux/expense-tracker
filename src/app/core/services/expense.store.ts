@@ -3,10 +3,13 @@ import { Budgets, CATEGORIES, Category, Expense, NewExpense } from '../models/ex
 import { StorageService } from './storage.service';
 import { Income, NewIncome } from '../models/income.model';
 import { compareWithLastMonth } from '../utils/month-compare';
+import { BackupFile, createBackup } from '../utils/backup';
 
 export type SortKey = 'date' | 'amount' | 'title';
 export type Preset = 'thisMonth' | 'last30' | 'thisYear';
 export interface Filters { search: string; category: Category | 'All'; month: string; from: string; to: string; }
+export type RestoreMode = 'replace' | 'merge';
+export interface RestoreResult { expenses: number; incomes: number; }
 
 export const toDateStr = (d: Date) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -73,6 +76,9 @@ export class ExpenseStore {
   });
 
   readonly total = computed(() => this.filtered().reduce((s, e) => s + e.amount, 0));
+
+  readonly hasData = computed(() =>
+  this.all().length > 0 || this.incomes().length > 0 || Object.keys(this.budgets()).length > 0);
 
   readonly incomeList = computed(() =>
   this.incomes()
@@ -206,6 +212,33 @@ setPreset(p: Preset) { this.setFilter(this.presetRange(p)); }
       if (amount && amount > 0) next[category] = amount; else delete next[category];
       return next;
     });
+  }
+
+  exportData(): BackupFile {
+    return createBackup(this.all(), this.incomes(), this.budgets());
+  }
+
+  restore(data: BackupFile, mode: RestoreMode): RestoreResult {
+    if (mode === 'replace') {
+      this.all.set(data.expenses);
+      this.incomes.set(data.incomes);
+      this.budgets.set(data.budgets);
+      clearTimeout(this.undoTimer);
+      this.lastDeleted.set(null);
+      this.page.set(1);
+      return { expenses: data.expenses.length, incomes: data.incomes.length };
+    }
+
+    const haveExpenses = new Set(this.all().map(e => e.id));
+    const haveIncomes = new Set(this.incomes().map(i => i.id));
+    const newExpenses = data.expenses.filter(e => !haveExpenses.has(e.id));
+    const newIncomes = data.incomes.filter(i => !haveIncomes.has(i.id));
+
+    this.all.update(l => [...l, ...newExpenses]);
+    this.incomes.update(l => [...l, ...newIncomes]);
+    this.budgets.update(b => ({ ...data.budgets, ...b }));
+    this.page.set(1);
+    return { expenses: newExpenses.length, incomes: newIncomes.length };
   }
 
 seed() {
