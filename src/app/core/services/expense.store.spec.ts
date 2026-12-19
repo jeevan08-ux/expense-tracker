@@ -2,7 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { ExpenseStore, toDateStr } from './expense.store';
 import { Budgets, Expense, NewExpense } from '../models/expense.model';
 import { Income } from '../models/income.model';
-import { createBackup } from '../utils/backup';
+import { createBackup, parseBackup } from '../utils/backup';
 
 const make = (o: Partial<NewExpense> = {}): NewExpense =>
   ({ title: 'Lunch', amount: 100, category: 'Food', date: '2026-12-01', ...o });
@@ -214,5 +214,23 @@ describe('ExpenseStore', () => {
     expect(store.lastDeleted()).not.toBeNull();
     store.restore(backupOf([]), 'replace');
     expect(store.lastDeleted()).toBeNull();
+  });
+
+  it('previews how many records a merge would add', () => {
+    store.restore(backupOf([exp('x1')]), 'replace');
+    expect(store.previewMerge(backupOf([exp('x1'), exp('x2')]))).toEqual({ newExpenses: 1, newIncomes: 0 });
+  });
+
+  it('a backup exported by the store restores cleanly through the parser', () => {
+    store.add(make({ amount: 100 }));
+    store.addIncome({ source: 'Salary', amount: 1000, date: '2026-12-01' });
+    store.setBudget('Food', 2500);
+    const parsed = parseBackup(JSON.stringify(store.exportData()));
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    store.restore(parsed.data, 'replace');
+    expect(store.total()).toBe(100);
+    expect(store.totalIncome()).toBe(1000);
+    expect(store.budgets()).toEqual({ Food: 2500 });
   });
 });

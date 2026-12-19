@@ -218,6 +218,15 @@ setPreset(p: Preset) { this.setFilter(this.presetRange(p)); }
     return createBackup(this.all(), this.incomes(), this.budgets());
   }
 
+  previewMerge(data: BackupFile): { newExpenses: number; newIncomes: number } {
+    const haveExpenses = new Set(this.all().map(e => e.id));
+    const haveIncomes = new Set(this.incomes().map(i => i.id));
+    return {
+      newExpenses: data.expenses.filter(e => !haveExpenses.has(e.id)).length,
+      newIncomes: data.incomes.filter(i => !haveIncomes.has(i.id)).length,
+    };
+  }
+
   restore(data: BackupFile, mode: RestoreMode): RestoreResult {
     if (mode === 'replace') {
       this.all.set(data.expenses);

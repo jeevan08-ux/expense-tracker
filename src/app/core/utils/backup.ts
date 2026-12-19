@@ -3,6 +3,7 @@ import { Income } from '../models/income.model';
 
 export const BACKUP_VERSION = 1;
 export const MAX_RECORDS = 10000;
+export const MAX_FILE_BYTES = 5 * 1024 * 1024;
 const MAX_ERRORS = 10;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 

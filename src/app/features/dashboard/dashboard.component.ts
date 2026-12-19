@@ -7,7 +7,6 @@ import { debounceTime, distinctUntilChanged } from 'rxjs/operators';
 import { BaseChartDirective } from 'ng2-charts';
 import { ChartConfiguration, ChartData } from 'chart.js';
 import { AuthService } from '../../core/services/auth.service';
-import { ExpenseStore, SortKey, Preset } from '../../core/services/expense.store';
 import { CATEGORIES, Expense, NewExpense } from '../../core/models/expense.model';
 import { ExpenseModalComponent } from '../../shared/expense-modal.component';
 import { BudgetPanelComponent } from './budget-panel.component';
@@ -17,8 +16,10 @@ import { Chart, ScriptableContext } from 'chart.js';
 import { IconComponent } from '../../shared/icon.component';
 import { NewIncome } from '../../core/models/income.model';
 import { IncomeModalComponent } from '../../shared/income-modal.component';
-import { backupFileName } from '../../core/utils/backup';
 import { downloadFile } from '../../core/utils/download';
+import { BackupFile, MAX_FILE_BYTES, backupFileName, parseBackup } from '../../core/utils/backup';
+import { ExpenseStore, Preset, RestoreMode, SortKey } from '../../core/services/expense.store';
+import { ImportDialogComponent } from '../../shared/import-dialog.component';
 
 Chart.defaults.font.family = 'Inter, system-ui, sans-serif';
 Chart.defaults.color = '#94a3b8';
@@ -41,7 +42,7 @@ export function dayLabel(s: string): string {
 @Component({
   selector: 'app-dashboard',
   standalone: true,
-  imports: [ReactiveFormsModule, BaseChartDirective, CurrencyPipe, DatePipe, ExpenseModalComponent, BudgetPanelComponent, IconComponent, IncomeModalComponent],
+  imports: [ReactiveFormsModule, BaseChartDirective, CurrencyPipe, DatePipe, ExpenseModalComponent, BudgetPanelComponent, IconComponent, IncomeModalComponent, ImportDialogComponent],
   template: `
   <div class="min-h-screen app-bg text-slate-800 dark:text-slate-100 flex">
   <aside class="hidden lg:flex w-64 shrink-0 flex-col gap-6 p-5 sticky top-0 h-screen border-r border-slate-200/70 dark:border-slate-800 bg-white/60 dark:bg-slate-900/50 backdrop-blur">
@@ -311,9 +312,13 @@ export function dayLabel(s: string): string {
             <h2 class="font-semibold">Backup and restore</h2>
             <p class="text-sm text-slate-500">Your data is stored in this browser only. Download a backup file to keep it safe.</p>
           </div>
-          <button class="btn-primary flex items-center gap-1.5" (click)="exportBackup()" [disabled]="!store.hasData()">
-            <app-icon name="download" /> Export backup
-          </button>
+          <div class="flex flex-wrap gap-3">
+            <input #fileInput type="file" accept=".json,application/json" class="hidden" (change)="onFileChosen($event)" />
+            <button class="icon-btn px-3 text-sm" (click)="fileInput.click()">Import backup</button>
+            <button class="btn-primary flex items-center gap-1.5" (click)="exportBackup()" [disabled]="!store.hasData()">
+              <app-icon name="download" /> Export backup
+            </button>
+          </div>
         </div>
       </section>
      </div>
@@ -326,6 +331,13 @@ export function dayLabel(s: string): string {
 
   @if (showIncomeModal()) {
     <app-income-modal (saved)="onSaveIncome($event)" (closed)="showIncomeModal.set(false)" />
+  }
+
+  @if (pendingBackup() || importErrors()) {
+    <app-import-dialog
+      [backup]="pendingBackup()" [errors]="importErrors() ?? []" [fileName]="pendingName()"
+      [preview]="preview()" [hasData]="store.hasData()"
+      (confirmed)="confirmImport($event)" (closed)="closeImport()" />
   }
 
   @if (store.lastDeleted(); as d) {
@@ -557,6 +569,59 @@ go(id: string) { document.getElementById(id)?.scrollIntoView({ behavior: 'smooth
     const data = this.store.exportData();
     downloadFile(JSON.stringify(data, null, 2), backupFileName(), 'application/json');
     this.showNotice(`Backup downloaded: ${data.expenses.length} expenses, ${data.incomes.length} incomes.`);
+  }
+
+  importErrors = signal<string[] | null>(null);
+  pendingBackup = signal<BackupFile | null>(null);
+  pendingName = signal('');
+
+  preview = computed(() => {
+    const b = this.pendingBackup();
+    return b ? this.store.previewMerge(b) : null;
+  });
+
+  async onFileChosen(event: Event) {
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = ''; // lets the same file be chosen again
+    this.importErrors.set(null);
+    this.pendingBackup.set(null);
+    if (!file) return;
+
+    if (file.size > MAX_FILE_BYTES) {
+      this.importErrors.set(['The file is larger than 5 MB.']);
+      return;
+    }
+    let text: string;
+    try {
+      text = await file.text();
+    } catch {
+      this.importErrors.set(['The file could not be read.']);
+      return;
+    }
+    const result = parseBackup(text);
+    if (!result.ok) {
+      this.importErrors.set(result.errors);
+      return;
+    }
+    this.pendingName.set(file.name);
+    this.pendingBackup.set(result.data);
+  }
+
+  confirmImport(mode: RestoreMode) {
+    const data = this.pendingBackup();
+    if (!data) return;
+    const r = this.store.restore(data, mode);
+    this.closeImport();
+    this.showNotice(
+      mode === 'replace'
+        ? `Restored ${r.expenses} expenses and ${r.incomes} incomes.`
+        : `Added ${r.expenses} new expenses and ${r.incomes} new incomes.`);
+  }
+
+  closeImport() {
+    this.pendingBackup.set(null);
+    this.importErrors.set(null);
   }
 
   logout() { this.auth.logout(); this.router.navigate(['/login']); }
