@@ -20,6 +20,9 @@ import { downloadFile } from '../../core/utils/download';
 import { BackupFile, MAX_FILE_BYTES, backupFileName, parseBackup } from '../../core/utils/backup';
 import { ExpenseStore, Preset, RestoreMode, SortKey } from '../../core/services/expense.store';
 import { ImportDialogComponent } from '../../shared/import-dialog.component';
+import { parseCsv } from '../../core/utils/csv';
+import { CsvImportDialogComponent, CsvImportResult } from '../../shared/csv-import-dialog.component';
+
 
 Chart.defaults.font.family = 'Inter, system-ui, sans-serif';
 Chart.defaults.color = '#94a3b8';
@@ -42,7 +45,7 @@ export function dayLabel(s: string): string {
 @Component({
   selector: 'app-dashboard',
   standalone: true,
-  imports: [ReactiveFormsModule, BaseChartDirective, CurrencyPipe, DatePipe, ExpenseModalComponent, BudgetPanelComponent, IconComponent, IncomeModalComponent, ImportDialogComponent],
+  imports: [ReactiveFormsModule, BaseChartDirective, CurrencyPipe, DatePipe, ExpenseModalComponent, BudgetPanelComponent, IconComponent, IncomeModalComponent, ImportDialogComponent, CsvImportDialogComponent],
   template: `
   <div class="min-h-screen app-bg text-slate-800 dark:text-slate-100 flex">
   <aside class="hidden lg:flex w-64 shrink-0 flex-col gap-6 p-5 sticky top-0 h-screen border-r border-slate-200/70 dark:border-slate-800 bg-white/60 dark:bg-slate-900/50 backdrop-blur">
@@ -321,6 +324,20 @@ export function dayLabel(s: string): string {
           </div>
         </div>
       </section>
+
+      <!-- CSV import -->
+      <section class="card">
+        <div class="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h2 class="font-semibold">Import from a bank statement or spreadsheet</h2>
+            <p class="text-sm text-slate-500">Choose a .csv file. You will check the columns and see a preview before anything is added.</p>
+          </div>
+          <div>
+            <input #csvInput type="file" accept=".csv,text/csv" class="hidden" (change)="onCsvChosen($event)" />
+            <button class="btn-primary" (click)="csvInput.click()">Import CSV</button>
+          </div>
+        </div>
+      </section>
      </div>
   </main>
 </div>
@@ -338,6 +355,13 @@ export function dayLabel(s: string): string {
       [backup]="pendingBackup()" [errors]="importErrors() ?? []" [fileName]="pendingName()"
       [preview]="preview()" [hasData]="store.hasData()"
       (confirmed)="confirmImport($event)" (closed)="closeImport()" />
+  }
+
+  @if (csvData(); as d) {
+    <app-csv-import-dialog
+      [fileName]="d.fileName" [headers]="d.headers" [rows]="d.rows"
+      [existingExpenses]="csvExisting().expenses" [existingIncomes]="csvExisting().incomes"
+      (confirmed)="confirmCsv($event)" (closed)="csvData.set(null)" />
   }
 
   @if (store.lastDeleted(); as d) {
@@ -622,6 +646,47 @@ go(id: string) { document.getElementById(id)?.scrollIntoView({ behavior: 'smooth
   closeImport() {
     this.pendingBackup.set(null);
     this.importErrors.set(null);
+  }
+
+  csvData = signal<{ fileName: string; headers: string[]; rows: string[][] } | null>(null);
+  csvExisting = computed(() => this.store.exportData());
+
+  async onCsvChosen(event: Event) {
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = ''; // lets the same file be chosen again
+    this.importErrors.set(null);
+    this.pendingBackup.set(null);
+    this.csvData.set(null);
+    if (!file) return;
+
+    if (file.size > MAX_FILE_BYTES) {
+      this.importErrors.set(['The file is larger than 5 MB.']);
+      return;
+    }
+    let text: string;
+    try {
+      text = await file.text();
+    } catch {
+      this.importErrors.set(['The file could not be read.']);
+      return;
+    }
+    if (/^\s*[{[]/.test(text)) {
+      this.importErrors.set(['This looks like a backup file. Use Import backup instead.']);
+      return;
+    }
+    const parsed = parseCsv(text);
+    if (!parsed.ok) {
+      this.importErrors.set([parsed.error]);
+      return;
+    }
+    this.csvData.set({ fileName: file.name, headers: parsed.headers, rows: parsed.rows });
+  }
+
+  confirmCsv(result: CsvImportResult) {
+    this.store.addImported(result.expenses, result.incomes);
+    this.csvData.set(null);
+    this.showNotice(`Imported ${result.expenses.length} expenses and ${result.incomes.length} incomes from the CSV file.`);
   }
 
   logout() { this.auth.logout(); this.router.navigate(['/login']); }
