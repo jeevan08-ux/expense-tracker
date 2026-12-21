@@ -1,8 +1,8 @@
 import {
   MAX_BACKFILL, describeSchedule, dueDates, isValidDate, lastOccurrenceOnOrBefore, nextOccurrence,
-  occurrenceDate, validateRule,
+  occurrenceDate, ruleStatus, sortRules, validateRule,
 } from './recurrence';
-import { NewRecurringRule } from '../models/recurring.model';
+import { NewRecurringRule, RecurringRule } from '../models/recurring.model';
 
 const rule = (over: Partial<NewRecurringRule> = {}): NewRecurringRule =>
   ({ kind: 'expense', title: 'Rent', amount: 12000, category: 'Rent', frequency: 'monthly', startDate: '2026-10-15', ...over });
@@ -148,5 +148,37 @@ describe('validateRule', () => {
     expect(errors.length).toBe(1);
     expect(errors[0]).toContain(`limit ${MAX_BACKFILL}`);
     expect(validateRule(rule({ frequency: 'weekly', startDate: '2010-01-04' }), today, false)).toEqual([]);
+  });
+});
+
+describe('ruleStatus and sortRules', () => {
+  const today = '2026-12-20';
+  const full = (over: Partial<RecurringRule> = {}): RecurringRule => ({
+    id: 'r', kind: 'expense', title: 'Rent', amount: 100, category: 'Rent', frequency: 'monthly',
+    startDate: '2026-10-15', paused: false, createdAt: 1, ...over,
+  });
+
+  it('tells active, paused and ended rules apart', () => {
+    expect(ruleStatus(full(), today)).toBe('active');
+    expect(ruleStatus(full({ startDate: '2027-02-01' }), today)).toBe('active');
+    expect(ruleStatus(full({ paused: true }), today)).toBe('paused');
+    expect(ruleStatus(full({ endDate: '2026-12-31' }), today)).toBe('ended');
+    expect(ruleStatus(full({ paused: true, endDate: '2026-11-01' }), today)).toBe('paused');
+  });
+
+  it('sorts active rules by next date, then paused, then ended', () => {
+    const sorted = sortRules([
+      full({ id: 'ended', title: 'A', endDate: '2026-12-31' }),
+      full({ id: 'paused', title: 'B', paused: true }),
+      full({ id: 'later', title: 'C', startDate: '2026-10-25' }),
+      full({ id: 'sooner', title: 'D', startDate: '2026-10-22' }),
+    ], today);
+    expect(sorted.map(r => r.id)).toEqual(['sooner', 'later', 'paused', 'ended']);
+  });
+
+  it('sorts ties by title and does not change the input', () => {
+    const input = [full({ id: 'b', title: 'Beta' }), full({ id: 'a', title: 'Alpha' })];
+    expect(sortRules(input, today).map(r => r.id)).toEqual(['a', 'b']);
+    expect(input.map(r => r.id)).toEqual(['b', 'a']);
   });
 });

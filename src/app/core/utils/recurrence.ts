@@ -112,3 +112,25 @@ export function validateRule(rule: NewRecurringRule, today: string, backfill = t
   }
   return errors;
 }
+
+
+
+export type RuleStatus = 'active' | 'paused' | 'ended';
+
+export function ruleStatus(rule: RecurringRule, today: string): RuleStatus {
+  if (rule.paused) return 'paused';
+  return nextOccurrence(rule, today) === null ? 'ended' : 'active';
+}
+
+const STATUS_ORDER: Record<RuleStatus, number> = { active: 0, paused: 1, ended: 2 };
+
+export function sortRules(rules: RecurringRule[], today: string): RecurringRule[] {
+  const key = (r: RecurringRule) => ({ status: ruleStatus(r, today), next: nextOccurrence(r, today) ?? '9999-12-31' });
+  return [...rules].sort((a, b) => {
+    const ka = key(a);
+    const kb = key(b);
+    return STATUS_ORDER[ka.status] - STATUS_ORDER[kb.status]
+      || ka.next.localeCompare(kb.next)
+      || a.title.localeCompare(b.title);
+  });
+}

@@ -1,4 +1,4 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { CurrencyPipe, DatePipe } from '@angular/common';
 import { FormControl, ReactiveFormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
@@ -22,6 +22,7 @@ import { ExpenseStore, Preset, RestoreMode, SortKey } from '../../core/services/
 import { ImportDialogComponent } from '../../shared/import-dialog.component';
 import { parseCsv } from '../../core/utils/csv';
 import { CsvImportDialogComponent, CsvImportResult } from '../../shared/csv-import-dialog.component';
+import { RecurringPanelComponent } from './recurring-panel.component';
 
 
 Chart.defaults.font.family = 'Inter, system-ui, sans-serif';
@@ -45,7 +46,7 @@ export function dayLabel(s: string): string {
 @Component({
   selector: 'app-dashboard',
   standalone: true,
-  imports: [ReactiveFormsModule, BaseChartDirective, CurrencyPipe, DatePipe, ExpenseModalComponent, BudgetPanelComponent, IconComponent, IncomeModalComponent, ImportDialogComponent, CsvImportDialogComponent],
+  imports: [ReactiveFormsModule, BaseChartDirective, CurrencyPipe, DatePipe, ExpenseModalComponent, BudgetPanelComponent, IconComponent, IncomeModalComponent, ImportDialogComponent, CsvImportDialogComponent, RecurringPanelComponent ],
   template: `
   <div class="min-h-screen app-bg text-slate-800 dark:text-slate-100 flex">
   <aside class="hidden lg:flex w-64 shrink-0 flex-col gap-6 p-5 sticky top-0 h-screen border-r border-slate-200/70 dark:border-slate-800 bg-white/60 dark:bg-slate-900/50 backdrop-blur">
@@ -221,6 +222,8 @@ export function dayLabel(s: string): string {
 
       <div id="budgets"><app-budget-panel /></div>
 
+      <app-recurring-panel (applied)="onRecurringApplied($event)" />
+
       <!-- Income list -->
       <section class="card">
         <div class="flex items-center justify-between mb-2">
@@ -379,7 +382,7 @@ export function dayLabel(s: string): string {
 
   
 })
-export class DashboardComponent {
+export class DashboardComponent implements OnInit {
   store = inject(ExpenseStore);
   auth = inject(AuthService);
   private router = inject(Router);
@@ -687,6 +690,14 @@ go(id: string) { document.getElementById(id)?.scrollIntoView({ behavior: 'smooth
     this.store.addImported(result.expenses, result.incomes);
     this.csvData.set(null);
     this.showNotice(`Imported ${result.expenses.length} expenses and ${result.incomes.length} incomes from the CSV file.`);
+  }
+
+  ngOnInit() {
+    this.onRecurringApplied(this.store.applyDueRecurring());
+  }
+
+  onRecurringApplied(count: number) {
+    if (count > 0) this.showNotice(`Added ${count} recurring ${count === 1 ? 'entry' : 'entries'}.`);
   }
 
   logout() { this.auth.logout(); this.router.navigate(['/login']); }
