@@ -227,6 +227,12 @@ setPreset(p: Preset) { this.setFilter(this.presetRange(p)); }
     };
   }
 
+  addImported(expenses: Expense[], incomes: Income[]) {
+    this.all.update(l => [...expenses, ...l]);
+    this.incomes.update(l => [...incomes, ...l]);
+    this.page.set(1);
+  }
+
   restore(data: BackupFile, mode: RestoreMode): RestoreResult {
     if (mode === 'replace') {
       this.all.set(data.expenses);

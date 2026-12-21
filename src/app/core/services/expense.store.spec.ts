@@ -233,4 +233,11 @@ describe('ExpenseStore', () => {
     expect(store.totalIncome()).toBe(1000);
     expect(store.budgets()).toEqual({ Food: 2500 });
   });
+
+  it('adds imported records alongside existing ones', () => {
+    store.add(make({ title: 'Old' }));
+    store.addImported([exp('x1')], [{ id: 'i9', source: 'Bonus', amount: 100, date: '2026-12-02', createdAt: 1 }]);
+    expect(store.sorted().length).toBe(2);
+    expect(store.totalIncome()).toBe(100);
+  });
 });
