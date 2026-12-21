@@ -4,6 +4,9 @@ import { StorageService } from './storage.service';
 import { Income, NewIncome } from '../models/income.model';
 import { compareWithLastMonth } from '../utils/month-compare';
 import { BackupFile, createBackup } from '../utils/backup';
+import { NewRecurringRule, RecurringRule } from '../models/recurring.model';
+import { lastOccurrenceOnOrBefore } from '../utils/recurrence';
+import { applyRecurring } from '../utils/recurring-apply';
 
 export type SortKey = 'date' | 'amount' | 'title';
 export type Preset = 'thisMonth' | 'last30' | 'thisYear';
@@ -25,6 +28,8 @@ export class ExpenseStore {
   readonly page = signal(1);
   readonly pageSize = 8;
   private incomes = signal<Income[]>(this.storage.get<Income[]>('incomes', []));
+  private rules = signal<RecurringRule[]>(this.storage.get<RecurringRule[]>('recurring', []));
+  readonly recurringRules = this.rules.asReadonly();
 
   readonly lastDeleted = signal<Expense | null>(null);
   private undoTimer?: ReturnType<typeof setTimeout>;
@@ -37,6 +42,7 @@ export class ExpenseStore {
   effect(() => this.storage.set('expenses', this.all()));
   effect(() => this.storage.set('budgets', this.budgets()));
   effect(() => this.storage.set('incomes', this.incomes()));
+  effect(() => this.storage.set('recurring', this.rules()));
 }
 
   private inRange(date: string): boolean {
@@ -254,6 +260,62 @@ setPreset(p: Preset) { this.setFilter(this.presetRange(p)); }
     this.budgets.update(b => ({ ...data.budgets, ...b }));
     this.page.set(1);
     return { expenses: newExpenses.length, incomes: newIncomes.length };
+  }
+
+  addRule(input: NewRecurringRule, mode: 'backfill' | 'fromNext', today: string = toDateStr(new Date())): RecurringRule {
+    const rule: RecurringRule = {
+      ...input,
+      title: input.title.trim(),
+      category: input.kind === 'income' ? 'Other' : input.category,
+      id: crypto.randomUUID(),
+      paused: false,
+      createdAt: Date.now(),
+    };
+    if (mode === 'fromNext') {
+      const last = lastOccurrenceOnOrBefore(rule, today);
+      if (last) rule.lastGenerated = last;
+    }
+    this.rules.update(l => [rule, ...l]);
+    return rule;
+  }
+
+  updateRule(id: string, patch: Partial<NewRecurringRule>, today: string = toDateStr(new Date())) {
+    this.rules.update(l => l.map(r => {
+      if (r.id !== id) return r;
+      const next: RecurringRule = { ...r, ...patch };
+      if (patch.title !== undefined) next.title = patch.title.trim();
+      if (next.kind === 'income') next.category = 'Other';
+      if (next.startDate !== r.startDate || next.frequency !== r.frequency) {
+        const last = lastOccurrenceOnOrBefore(next, today); 
+        if (last) next.lastGenerated = last; else delete next.lastGenerated;
+      }
+      return next;
+    }));
+  }
+
+  setPaused(id: string, paused: boolean, today: string = toDateStr(new Date())) {
+    this.rules.update(l => l.map(r => {
+      if (r.id !== id || r.paused === paused) return r;
+      const next: RecurringRule = { ...r, paused };
+      if (!paused) {
+        const last = lastOccurrenceOnOrBefore(next, today); 
+        if (last) next.lastGenerated = last; else delete next.lastGenerated;
+      }
+      return next;
+    }));
+  }
+
+  removeRule(id: string) {
+    this.rules.update(l => l.filter(r => r.id !== id));
+  }
+
+  applyDueRecurring(today: string = toDateStr(new Date())): number {
+    const result = applyRecurring(this.rules(), today);
+    if (result.created === 0) return 0;
+    this.all.update(l => [...result.expenses, ...l]);
+    this.incomes.update(l => [...result.incomes, ...l]);
+    this.rules.set(result.rules);
+    return result.created;
   }
 
 seed() {

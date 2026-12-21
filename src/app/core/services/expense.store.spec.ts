@@ -3,12 +3,16 @@ import { ExpenseStore, toDateStr } from './expense.store';
 import { Budgets, Expense, NewExpense } from '../models/expense.model';
 import { Income } from '../models/income.model';
 import { createBackup, parseBackup } from '../utils/backup';
+import { NewRecurringRule } from '../models/recurring.model';
 
 const make = (o: Partial<NewExpense> = {}): NewExpense =>
   ({ title: 'Lunch', amount: 100, category: 'Food', date: '2026-12-01', ...o });
 
 const exp = (id: string, amount = 50): Expense =>
   ({ id, title: 'T' + id, amount, category: 'Travel', date: '2026-12-02', createdAt: 1 });
+
+const rentRule = (over: Partial<NewRecurringRule> = {}): NewRecurringRule =>
+  ({ kind: 'expense', title: 'Rent', amount: 12000, category: 'Rent', frequency: 'monthly', startDate: '2026-10-15', ...over });
 
 const backupOf = (expenses: Expense[], incomes: Income[] = [], budgets: Budgets = {}) =>
   createBackup(expenses, incomes, budgets);
@@ -239,5 +243,103 @@ describe('ExpenseStore', () => {
     store.addImported([exp('x1')], [{ id: 'i9', source: 'Bonus', amount: 100, date: '2026-12-02', createdAt: 1 }]);
     expect(store.sorted().length).toBe(2);
     expect(store.totalIncome()).toBe(100);
+  });
+
+  describe('recurring rules', () => {
+    it('adds a rule and creates its past entries', () => {
+      store.addRule(rentRule(), 'backfill', '2026-12-20');
+      expect(store.applyDueRecurring('2026-12-20')).toBe(3);
+      expect(store.sorted().length).toBe(3);
+      expect(store.total()).toBe(36000);
+      expect(store.recurringRules()[0].lastGenerated).toBe('2026-12-15');
+    });
+
+    it('creates nothing when applied again', () => {
+      store.addRule(rentRule(), 'backfill', '2026-12-20');
+      store.applyDueRecurring('2026-12-20');
+      expect(store.applyDueRecurring('2026-12-20')).toBe(0);
+      expect(store.sorted().length).toBe(3);
+    });
+
+    it('can start from the next occurrence without creating past entries', () => {
+      store.addRule(rentRule(), 'fromNext', '2026-12-20');
+      expect(store.applyDueRecurring('2026-12-20')).toBe(0);
+      expect(store.applyDueRecurring('2027-01-20')).toBe(1);
+      expect(store.sorted()[0].date).toBe('2027-01-15');
+    });
+
+    it('does not bring back an entry that was deleted', () => {
+      store.addRule(rentRule(), 'backfill', '2026-12-20');
+      store.applyDueRecurring('2026-12-20');
+      store.remove(store.sorted()[0].id);
+      expect(store.applyDueRecurring('2026-12-20')).toBe(0);
+      expect(store.sorted().length).toBe(2);
+    });
+
+    it('creates income entries for income rules and forces the category', () => {
+      const rule = store.addRule(rentRule({ kind: 'income', title: ' Salary ', amount: 40000, category: 'Food' }), 'backfill', '2026-11-20');
+      expect(rule.title).toBe('Salary');
+      expect(rule.category).toBe('Other');
+      expect(store.applyDueRecurring('2026-11-20')).toBe(2);
+      expect(store.totalIncome()).toBe(80000);
+      expect(store.sorted().length).toBe(0);
+    });
+
+    it('pausing stops new entries and resuming skips the ones missed', () => {
+      const rule = store.addRule(rentRule(), 'backfill', '2026-12-20');
+      store.applyDueRecurring('2026-12-20');
+      store.setPaused(rule.id, true);
+      expect(store.applyDueRecurring('2027-03-20')).toBe(0);
+      store.setPaused(rule.id, false, '2027-03-20');
+      expect(store.recurringRules()[0].paused).toBe(false);
+      expect(store.applyDueRecurring('2027-03-20')).toBe(0);
+      expect(store.applyDueRecurring('2027-04-20')).toBe(1);
+      expect(store.sorted()[0].date).toBe('2027-04-15');
+    });
+
+    it('changing the schedule never creates past entries', () => {
+      const rule = store.addRule(rentRule(), 'backfill', '2026-12-20');
+      store.applyDueRecurring('2026-12-20');
+      store.updateRule(rule.id, { frequency: 'weekly' }, '2026-12-20');
+      expect(store.applyDueRecurring('2026-12-20')).toBe(0);
+      expect(store.applyDueRecurring('2026-12-29')).toBe(1);
+    });
+
+    it('editing the amount affects only future entries', () => {
+      const rule = store.addRule(rentRule(), 'backfill', '2026-12-20');
+      store.applyDueRecurring('2026-12-20');
+      store.updateRule(rule.id, { amount: 13000, title: ' House rent ' }, '2026-12-20');
+      store.applyDueRecurring('2027-01-20');
+      const [newest, ...older] = store.sorted();
+      expect(newest.amount).toBe(13000);
+      expect(newest.title).toBe('House rent');
+      expect(older.every(e => e.amount === 12000 && e.title === 'Rent')).toBe(true);
+    });
+
+    it('an end date can be removed again', () => {
+      const rule = store.addRule(rentRule({ endDate: '2026-11-30' }), 'backfill', '2027-06-01');
+      store.applyDueRecurring('2027-06-01');
+      expect(store.sorted().length).toBe(2);
+      store.updateRule(rule.id, { endDate: undefined }, '2027-06-01');
+      expect(store.recurringRules()[0].endDate).toBeUndefined();
+      expect(store.applyDueRecurring('2027-06-01')).toBeGreaterThan(0);
+    });
+
+    it('removing a rule keeps the entries it already created', () => {
+      const rule = store.addRule(rentRule(), 'backfill', '2026-12-20');
+      store.applyDueRecurring('2026-12-20');
+      store.removeRule(rule.id);
+      expect(store.recurringRules()).toEqual([]);
+      expect(store.sorted().length).toBe(3);
+      expect(store.applyDueRecurring('2027-06-01')).toBe(0);
+    });
+
+    it('ignores an unknown id', () => {
+      store.addRule(rentRule(), 'backfill', '2026-12-20');
+      store.updateRule('nope', { amount: 1 });
+      store.setPaused('nope', true);
+      store.removeRule('nope');
+      expect(store.recurringRules().length).toBe(1);
+    });
   });
 });
