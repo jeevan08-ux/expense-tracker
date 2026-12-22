@@ -134,3 +134,13 @@ export function sortRules(rules: RecurringRule[], today: string): RecurringRule[
       || a.title.localeCompare(b.title);
   });
 }
+
+export function upcomingDates(rule: Schedule, today: string, count: number): string[] {
+  const out: string[] = [];
+  for (let n = 0; n < MAX_STEPS && out.length < count; n++) {
+    const date = occurrenceDate(rule.startDate, rule.frequency, n);
+    if (rule.endDate && date > rule.endDate) break;
+    if (date > today) out.push(date);
+  }
+  return out;
+}

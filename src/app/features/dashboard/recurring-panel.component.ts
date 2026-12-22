@@ -1,7 +1,7 @@
 import { Component, computed, inject, output, signal } from '@angular/core';
 import { CurrencyPipe, DatePipe } from '@angular/common';
 import { ExpenseStore, toDateStr } from '../../core/services/expense.store';
-import { NewRecurringRule, RecurringRule } from '../../core/models/recurring.model';
+import { RecurringRule } from '../../core/models/recurring.model';
 import { describeSchedule, nextOccurrence, ruleStatus, sortRules } from '../../core/utils/recurrence';
 
 @Component({
@@ -10,11 +10,14 @@ import { describeSchedule, nextOccurrence, ruleStatus, sortRules } from '../../c
   imports: [CurrencyPipe, DatePipe],
   template: `
   <section class="card space-y-3">
-    <div>
-      <h2 class="font-semibold">Recurring transactions</h2>
-      <p class="text-sm text-slate-500">
-        Rent, subscriptions and salary that add themselves. Entries are created when you open the app.
-      </p>
+    <div class="flex flex-wrap items-start justify-between gap-3">
+      <div>
+        <h2 class="font-semibold">Recurring transactions</h2>
+        <p class="text-sm text-slate-500">
+          Rent, subscriptions and salary that add themselves. Entries are created when you open the app.
+        </p>
+      </div>
+      <button type="button" class="btn-primary" (click)="add.emit()">+ Add recurring</button>
     </div>
 
     @for (row of rows(); track row.rule.id) {
@@ -46,6 +49,7 @@ import { describeSchedule, nextOccurrence, ruleStatus, sortRules } from '../../c
             <button type="button" class="text-red-500 text-sm" (click)="remove(row.rule.id)">Confirm delete</button>
             <button type="button" class="text-slate-500 text-sm" (click)="confirmId.set(null)">Cancel</button>
           } @else {
+            <button type="button" class="text-indigo-600 text-sm" (click)="edit.emit(row.rule)">Edit</button>
             <button type="button" class="text-indigo-600 text-sm" (click)="toggle(row.rule)">
               {{ row.rule.paused ? 'Resume' : 'Pause' }}
             </button>
@@ -54,17 +58,17 @@ import { describeSchedule, nextOccurrence, ruleStatus, sortRules } from '../../c
         </div>
       </div>
     } @empty {
-      <div class="py-6 text-center text-sm text-slate-400 border-t border-slate-200 dark:border-slate-700">
-        No recurring transactions yet.
-        <button type="button" class="text-indigo-600 underline" (click)="addExamples()">Add example rules</button>
-      </div>
+      <p class="py-6 text-center text-sm text-slate-400 border-t border-slate-200 dark:border-slate-700">
+        No recurring transactions yet. Use "Add recurring" to create the first one.
+      </p>
     }
   </section>`,
 })
 export class RecurringPanelComponent {
   store = inject(ExpenseStore);
 
-  applied = output<number>();
+  add = output<void>();
+  edit = output<RecurringRule>();
 
   private today = toDateStr(new Date());
   confirmId = signal<string | null>(null);
@@ -84,17 +88,5 @@ export class RecurringPanelComponent {
   remove(id: string) {
     this.store.removeRule(id);
     this.confirmId.set(null);
-  }
-
-  addExamples() {
-    const now = new Date();
-    const day = (monthsAgo: number, d: number) => toDateStr(new Date(now.getFullYear(), now.getMonth() - monthsAgo, d));
-    const examples: NewRecurringRule[] = [
-      { kind: 'income', title: 'Salary', amount: 40000, category: 'Other', frequency: 'monthly', startDate: day(2, 1) },
-      { kind: 'expense', title: 'Monthly rent', amount: 12000, category: 'Rent', frequency: 'monthly', startDate: day(2, 5) },
-      { kind: 'expense', title: 'Netflix', amount: 649, category: 'Bills', frequency: 'monthly', startDate: day(1, 18) },
-    ];
-    examples.forEach(e => this.store.addRule(e, 'backfill'));
-    this.applied.emit(this.store.applyDueRecurring());
   }
 }

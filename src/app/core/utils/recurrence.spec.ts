@@ -1,6 +1,6 @@
 import {
   MAX_BACKFILL, describeSchedule, dueDates, isValidDate, lastOccurrenceOnOrBefore, nextOccurrence,
-  occurrenceDate, ruleStatus, sortRules, validateRule,
+  occurrenceDate, ruleStatus, sortRules, validateRule, upcomingDates ,
 } from './recurrence';
 import { NewRecurringRule, RecurringRule } from '../models/recurring.model';
 
@@ -180,5 +180,25 @@ describe('ruleStatus and sortRules', () => {
     const input = [full({ id: 'b', title: 'Beta' }), full({ id: 'a', title: 'Alpha' })];
     expect(sortRules(input, today).map(r => r.id)).toEqual(['a', 'b']);
     expect(input.map(r => r.id)).toEqual(['b', 'a']);
+  });
+});
+
+describe('upcomingDates', () => {
+  const base = { startDate: '2026-10-15', frequency: 'monthly' as const };
+
+  it('lists the next occurrences after today', () => {
+    expect(upcomingDates(base, '2026-12-20', 3)).toEqual(['2027-01-15', '2027-02-15', '2027-03-15']);
+  });
+
+  it('starts with the start date when it is in the future', () => {
+    expect(upcomingDates({ ...base, startDate: '2027-02-01' }, '2026-12-20', 2)).toEqual(['2027-02-01', '2027-03-01']);
+  });
+
+  it('stops at the end date, which is inclusive', () => {
+    expect(upcomingDates({ ...base, endDate: '2027-02-15' }, '2026-12-20', 5)).toEqual(['2027-01-15', '2027-02-15']);
+  });
+
+  it('returns nothing when the rule has ended', () => {
+    expect(upcomingDates({ ...base, endDate: '2026-12-31' }, '2026-12-20', 3)).toEqual([]);
   });
 });

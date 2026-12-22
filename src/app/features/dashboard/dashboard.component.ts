@@ -23,6 +23,8 @@ import { ImportDialogComponent } from '../../shared/import-dialog.component';
 import { parseCsv } from '../../core/utils/csv';
 import { CsvImportDialogComponent, CsvImportResult } from '../../shared/csv-import-dialog.component';
 import { RecurringPanelComponent } from './recurring-panel.component';
+import { RecurringRule } from '../../core/models/recurring.model';
+import { RecurringDialogComponent, RuleSubmit } from '../../shared/recurring-dialog.component';
 
 
 Chart.defaults.font.family = 'Inter, system-ui, sans-serif';
@@ -46,7 +48,7 @@ export function dayLabel(s: string): string {
 @Component({
   selector: 'app-dashboard',
   standalone: true,
-  imports: [ReactiveFormsModule, BaseChartDirective, CurrencyPipe, DatePipe, ExpenseModalComponent, BudgetPanelComponent, IconComponent, IncomeModalComponent, ImportDialogComponent, CsvImportDialogComponent, RecurringPanelComponent ],
+  imports: [ReactiveFormsModule, BaseChartDirective, CurrencyPipe, DatePipe, ExpenseModalComponent, BudgetPanelComponent, IconComponent, IncomeModalComponent, ImportDialogComponent, CsvImportDialogComponent, RecurringPanelComponent, RecurringDialogComponent ],
   template: `
   <div class="min-h-screen app-bg text-slate-800 dark:text-slate-100 flex">
   <aside class="hidden lg:flex w-64 shrink-0 flex-col gap-6 p-5 sticky top-0 h-screen border-r border-slate-200/70 dark:border-slate-800 bg-white/60 dark:bg-slate-900/50 backdrop-blur">
@@ -222,7 +224,7 @@ export function dayLabel(s: string): string {
 
       <div id="budgets"><app-budget-panel /></div>
 
-      <app-recurring-panel (applied)="onRecurringApplied($event)" />
+      <app-recurring-panel (add)="openRuleDialog(null)" (edit)="openRuleDialog($event)" />
 
       <!-- Income list -->
       <section class="card">
@@ -365,6 +367,10 @@ export function dayLabel(s: string): string {
       [fileName]="d.fileName" [headers]="d.headers" [rows]="d.rows"
       [existingExpenses]="csvExisting().expenses" [existingIncomes]="csvExisting().incomes"
       (confirmed)="confirmCsv($event)" (closed)="csvData.set(null)" />
+  }
+
+  @if (ruleDialog(); as d) {
+    <app-recurring-dialog [rule]="d.rule" (saved)="onRuleSaved($event)" (closed)="ruleDialog.set(null)" />
   }
 
   @if (store.lastDeleted(); as d) {
@@ -699,6 +705,28 @@ go(id: string) { document.getElementById(id)?.scrollIntoView({ behavior: 'smooth
   onRecurringApplied(count: number) {
     if (count > 0) this.showNotice(`Added ${count} recurring ${count === 1 ? 'entry' : 'entries'}.`);
   }
+
+  ruleDialog = signal<{ rule: RecurringRule | null } | null>(null);
+
+openRuleDialog(rule: RecurringRule | null) {
+  this.ruleDialog.set({ rule });
+}
+
+onRuleSaved(submit: RuleSubmit) {
+  const dialog = this.ruleDialog();
+  if (!dialog) return;
+  if (dialog.rule) {
+    this.store.updateRule(dialog.rule.id, submit.value);
+    this.showNotice('Recurring rule updated.');
+  } else {
+    this.store.addRule(submit.value, submit.mode);
+    const created = this.store.applyDueRecurring();
+    this.showNotice(created > 0
+      ? `Rule added. ${created} past ${created === 1 ? 'entry' : 'entries'} created.`
+      : 'Rule added.');
+  }
+  this.ruleDialog.set(null);
+}
 
   logout() { this.auth.logout(); this.router.navigate(['/login']); }
 }
