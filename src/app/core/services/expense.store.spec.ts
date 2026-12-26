@@ -222,7 +222,7 @@ describe('ExpenseStore', () => {
 
   it('previews how many records a merge would add', () => {
     store.restore(backupOf([exp('x1')]), 'replace');
-    expect(store.previewMerge(backupOf([exp('x1'), exp('x2')]))).toEqual({ newExpenses: 1, newIncomes: 0 });
+    expect(store.previewMerge(backupOf([exp('x1'), exp('x2')]))).toEqual({ newExpenses: 1, newIncomes: 0, newRules: 0 });
   });
 
   it('a backup exported by the store restores cleanly through the parser', () => {
@@ -340,6 +340,76 @@ describe('ExpenseStore', () => {
       store.setPaused('nope', true);
       store.removeRule('nope');
       expect(store.recurringRules().length).toBe(1);
+    });
+  });
+
+  describe('recurring rules in backups', () => {
+    it('exports the rules', () => {
+      store.addRule(rentRule(), 'fromNext', '2026-12-20');
+      expect(store.exportData().recurring.length).toBe(1);
+      expect(store.exportData().recurring[0].title).toBe('Rent');
+    });
+
+    it('counts rules as data', () => {
+      expect(store.hasData()).toBe(false);
+      store.addRule(rentRule(), 'fromNext', '2026-12-20');
+      expect(store.hasData()).toBe(true);
+    });
+
+    it('replace restore replaces the rules too', () => {
+      store.addRule(rentRule(), 'backfill', '2026-12-20');
+      store.restore(createBackup([], [], {}), 'replace');
+      expect(store.recurringRules()).toEqual([]);
+    });
+
+    it('merge restore adds new rules and never overwrites an existing one', () => {
+      store.addRule(rentRule(), 'fromNext', '2026-12-20');
+      const mine = store.recurringRules()[0];
+      const backup = createBackup([], [], {}, new Date(), [{ ...mine, title: 'Changed' }, { ...mine, id: 'new-rule' }]);
+      store.restore(backup, 'merge');
+      expect(store.recurringRules().length).toBe(2);
+      expect(store.recurringRules().find(r => r.id === mine.id)?.title).toBe('Rent');
+    });
+
+    it('previews how many rules a merge would add', () => {
+      store.addRule(rentRule(), 'fromNext', '2026-12-20');
+      const mine = store.recurringRules()[0];
+      const backup = createBackup([], [], {}, new Date(), [mine, { ...mine, id: 'new-rule' }]);
+      expect(store.previewMerge(backup)).toEqual({ newExpenses: 0, newIncomes: 0, newRules: 1 });
+    });
+
+    it('a backup exported by the store restores rules and links through the parser', () => {
+      store.addRule(rentRule(), 'backfill', '2026-12-20');
+      store.applyDueRecurring('2026-12-20');
+      const json = JSON.stringify(store.exportData());
+      store.restore(createBackup([], [], {}), 'replace');
+      expect(store.recurringRules()).toEqual([]);
+
+      const parsed = parseBackup(json);
+      expect(parsed.ok).toBe(true);
+      if (!parsed.ok) return;
+      store.restore(parsed.data, 'replace');
+      expect(store.recurringRules().length).toBe(1);
+      expect(store.recurringRules()[0].lastGenerated).toBe('2026-12-15');
+      expect(store.sorted().length).toBe(3);
+      expect(store.sorted().every(e => e.recurringId === store.recurringRules()[0].id)).toBe(true);
+      expect(store.applyDueRecurring('2026-12-20')).toBe(0);
+    });
+
+    it('a restored rule creates what came due since the backup', () => {
+      const rule = {
+        id: 'r1', kind: 'expense' as const, title: 'Rent', amount: 100, category: 'Rent' as const,
+        frequency: 'monthly' as const, startDate: '2026-10-15', paused: false, lastGenerated: '2026-11-15', createdAt: 1,
+      };
+      store.restore(createBackup([], [], {}, new Date(), [rule]), 'replace');
+      expect(store.applyDueRecurring('2027-01-20')).toBe(2);
+    });
+
+    it('demo rules do not create duplicate entries', () => {
+      store.seed();
+      expect(store.recurringRules().length).toBe(3);
+      expect(store.recurringRules().every(r => r.lastGenerated !== undefined)).toBe(true);
+      expect(store.applyDueRecurring()).toBe(0);
     });
   });
 });

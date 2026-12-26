@@ -239,7 +239,12 @@ export function dayLabel(s: string): string {
           @for (i of store.incomeList(); track i.id) {
             <div class="flex items-center justify-between py-2 text-sm">
               <div class="min-w-0">
-                <p class="font-medium truncate">{{ i.source }}</p>
+                <p class="font-medium truncate">
+                  {{ i.source }}
+                  @if (i.recurringId) {
+                    <span class="ml-1 text-xs text-indigo-500" title="Created by a recurring rule" aria-label="Recurring">↻</span>
+                  }
+                </p>
                 <p class="text-xs text-slate-500">
                   {{ i.date | date:'dd MMM yyyy' }}@if (i.note) { · {{ i.note }} }
                 </p>
@@ -273,7 +278,12 @@ export function dayLabel(s: string): string {
             @for (e of store.pageItems(); track e.id) {
               <tr class="hover:bg-slate-50 dark:hover:bg-slate-800/50 transition">
                 <td class="py-2">
-                  <p class="font-medium">{{ e.title }}</p>
+                  <p class="font-medium">
+                    {{ e.title }}
+                    @if (e.recurringId) {
+                      <span class="ml-1 text-xs text-indigo-500" title="Created by a recurring rule" aria-label="Recurring">↻</span>
+                    }
+                  </p>
                   @if (e.note) { <p class="text-xs text-slate-500">{{ e.note }}</p> }
                 </td>
                 <td>
@@ -601,7 +611,7 @@ go(id: string) { document.getElementById(id)?.scrollIntoView({ behavior: 'smooth
   exportBackup() {
     const data = this.store.exportData();
     downloadFile(JSON.stringify(data, null, 2), backupFileName(), 'application/json');
-    this.showNotice(`Backup downloaded: ${data.expenses.length} expenses, ${data.incomes.length} incomes.`);
+    this.showNotice(`Backup downloaded: ${data.expenses.length} expenses, ${data.incomes.length} incomes, ${data.recurring.length} recurring rules.`);
   }
 
   importErrors = signal<string[] | null>(null);
@@ -644,12 +654,16 @@ go(id: string) { document.getElementById(id)?.scrollIntoView({ behavior: 'smooth
   confirmImport(mode: RestoreMode) {
     const data = this.pendingBackup();
     if (!data) return;
+    const rules = mode === 'merge' ? (this.preview()?.newRules ?? 0) : data.recurring.length;
     const r = this.store.restore(data, mode);
+    const due = this.store.applyDueRecurring();
     this.closeImport();
-    this.showNotice(
-      mode === 'replace'
-        ? `Restored ${r.expenses} expenses and ${r.incomes} incomes.`
-        : `Added ${r.expenses} new expenses and ${r.incomes} new incomes.`);
+    const message = mode === 'replace'
+      ? `Restored ${r.expenses} expenses, ${r.incomes} incomes and ${rules} recurring rules.`
+      : `Added ${r.expenses} new expenses, ${r.incomes} new incomes and ${rules} new recurring rules.`;
+    this.showNotice(due > 0
+      ? `${message} ${due} recurring ${due === 1 ? 'entry' : 'entries'} came due and were added.`
+      : message);
   }
 
   closeImport() {

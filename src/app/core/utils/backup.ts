@@ -1,9 +1,11 @@
 import { Budgets, CATEGORIES, Category, Expense } from '../models/expense.model';
 import { Income } from '../models/income.model';
+import { Frequency, RecurringKind, RecurringRule } from '../models/recurring.model';
+import { isValidDate as isSupportedDate } from './recurrence';
 
 export const BACKUP_VERSION = 1;
 export const MAX_RECORDS = 10000;
-export const MAX_FILE_BYTES = 5 * 1024 * 1024;
+export const MAX_FILE_BYTES = 5 * 1024 * 1024; 
 const MAX_ERRORS = 10;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -14,14 +16,15 @@ export interface BackupFile {
   expenses: Expense[];
   incomes: Income[];
   budgets: Budgets;
+  recurring: RecurringRule[];
 }
 
 export type ParseResult = { ok: true; data: BackupFile } | { ok: false; errors: string[] };
 
 export function createBackup(
-  expenses: Expense[], incomes: Income[], budgets: Budgets, now = new Date(),
+  expenses: Expense[], incomes: Income[], budgets: Budgets, now = new Date(), recurring: RecurringRule[] = [],
 ): BackupFile {
-  return { app: 'ExpenseIQ', version: BACKUP_VERSION, exportedAt: now.toISOString(), expenses, incomes, budgets };
+  return { app: 'ExpenseIQ', version: BACKUP_VERSION, exportedAt: now.toISOString(), expenses, incomes, budgets, recurring };
 }
 
 export function backupFileName(now = new Date()): string {
@@ -45,16 +48,18 @@ function isValidDate(s: unknown): s is string {
   return dt.getFullYear() === y && dt.getMonth() === m - 1 && dt.getDate() === d;
 }
 
+const isRuleDate = (s: unknown): s is string => typeof s === 'string' && isSupportedDate(s);
+
 export function parseBackup(text: string): ParseResult {
   let raw: unknown;
   try {
     raw = JSON.parse(text);
   } catch {
-    return { ok: false, errors: ['The file is not valid JSON.'] };
+    return { ok: false, errors: ['The file is not valid JSON. Choose a backup exported from ExpenseIQ (.json).'] };
   }
 
   if (!isObj(raw) || raw['app'] !== 'ExpenseIQ') {
-    return { ok: false, errors: ['This is not an ExpenseIQ backup file.'] };
+    return { ok: false, errors: ['This is not an ExpenseIQ backup. Only .json files exported from ExpenseIQ can be imported here.'] };
   }
   if (raw['version'] !== BACKUP_VERSION) {
     return { ok: false, errors: ['Unsupported backup version.'] };
@@ -69,6 +74,14 @@ export function parseBackup(text: string): ParseResult {
     return { ok: false, errors: [`Too many records in the file (limit ${MAX_RECORDS} of each kind).`] };
   }
 
+  const rawRules = raw['recurring'] ?? [];
+  if (!Array.isArray(rawRules)) {
+    return { ok: false, errors: ['The recurring rules must be a list.'] };
+  }
+  if (rawRules.length > MAX_RECORDS) {
+    return { ok: false, errors: [`Too many recurring rules in the file (limit ${MAX_RECORDS}).`] };
+  }
+
   const errors: string[] = [];
   let skipped = 0;
   const bad = (msg: string) => { if (errors.length < MAX_ERRORS) errors.push(msg); else skipped++; };
@@ -78,7 +91,7 @@ export function parseBackup(text: string): ParseResult {
   rawExpenses.forEach((r: unknown, i: number) => {
     const label = `Expense #${i + 1}`;
     if (!isObj(r)) return bad(`${label}: not an object.`);
-    const { id, title, amount, category, date, note, createdAt } = r;
+    const { id, title, amount, category, date, note, createdAt, recurringId } = r;
 
     const problems: string[] = [];
     if (!isText(id, 100)) problems.push('missing id');
@@ -91,6 +104,7 @@ export function parseBackup(text: string): ParseResult {
     if (createdAt !== undefined && !(typeof createdAt === 'number' && Number.isFinite(createdAt))) {
       problems.push('createdAt must be a number');
     }
+    if (recurringId !== undefined && !isText(recurringId, 100)) problems.push('recurringId must be text');
     if (problems.length) return bad(`${label}: ${problems.join('; ')}.`);
 
     seenExpense.add(id as string);
@@ -103,6 +117,7 @@ export function parseBackup(text: string): ParseResult {
       createdAt: (createdAt as number | undefined) ?? 0,
     };
     if (typeof note === 'string' && note.trim()) item.note = note.trim();
+    if (typeof recurringId === 'string') item.recurringId = recurringId;
     expenses.push(item);
   });
 
@@ -111,7 +126,7 @@ export function parseBackup(text: string): ParseResult {
   rawIncomes.forEach((r: unknown, i: number) => {
     const label = `Income #${i + 1}`;
     if (!isObj(r)) return bad(`${label}: not an object.`);
-    const { id, source, amount, date, note, createdAt } = r;
+    const { id, source, amount, date, note, createdAt, recurringId } = r;
 
     const problems: string[] = [];
     if (!isText(id, 100)) problems.push('missing id');
@@ -123,6 +138,7 @@ export function parseBackup(text: string): ParseResult {
     if (createdAt !== undefined && !(typeof createdAt === 'number' && Number.isFinite(createdAt))) {
       problems.push('createdAt must be a number');
     }
+    if (recurringId !== undefined && !isText(recurringId, 100)) problems.push('recurringId must be text');
     if (problems.length) return bad(`${label}: ${problems.join('; ')}.`);
 
     seenIncome.add(id as string);
@@ -134,7 +150,54 @@ export function parseBackup(text: string): ParseResult {
       createdAt: (createdAt as number | undefined) ?? 0,
     };
     if (typeof note === 'string' && note.trim()) item.note = note.trim();
+    if (typeof recurringId === 'string') item.recurringId = recurringId;
     incomes.push(item);
+  });
+
+  const recurring: RecurringRule[] = [];
+  const seenRule = new Set<string>();
+  rawRules.forEach((r: unknown, i: number) => {
+    const label = `Recurring rule #${i + 1}`;
+    if (!isObj(r)) return bad(`${label}: not an object.`);
+    const { id, kind, title, amount, category, frequency, startDate, endDate, paused, lastGenerated, createdAt } = r;
+
+    const problems: string[] = [];
+    if (!isText(id, 100)) problems.push('missing id');
+    else if (seenRule.has(id)) problems.push('duplicate id');
+    if (kind !== 'expense' && kind !== 'income') problems.push('kind must be expense or income');
+    if (!isText(title, 60)) problems.push('title must be 1 to 60 characters');
+    if (!isMoney(amount)) problems.push('amount must be a number above 0');
+    if (!CATEGORIES.includes(category as Category)) problems.push('unknown category');
+    if (frequency !== 'weekly' && frequency !== 'monthly' && frequency !== 'yearly') {
+      problems.push('frequency must be weekly, monthly or yearly');
+    }
+    if (!isRuleDate(startDate)) {
+      problems.push('start date must be a real date as YYYY-MM-DD');
+    } else if (endDate !== undefined && (!isRuleDate(endDate) || endDate < startDate)) {
+      problems.push('end date must be a real date on or after the start date');
+    }
+    if (lastGenerated !== undefined && !isRuleDate(lastGenerated)) problems.push('lastGenerated must be a real date');
+    if (paused !== undefined && typeof paused !== 'boolean') problems.push('paused must be true or false');
+    if (createdAt !== undefined && !(typeof createdAt === 'number' && Number.isFinite(createdAt))) {
+      problems.push('createdAt must be a number');
+    }
+    if (problems.length) return bad(`${label}: ${problems.join('; ')}.`);
+
+    seenRule.add(id as string);
+    const rule: RecurringRule = {
+      id: id as string,
+      kind: kind as RecurringKind,
+      title: (title as string).trim(),
+      amount: amount as number,
+      category: (kind === 'income' ? 'Other' : category) as Category,
+      frequency: frequency as Frequency,
+      startDate: startDate as string,
+      paused: paused === true,
+      createdAt: (createdAt as number | undefined) ?? 0,
+    };
+    if (endDate !== undefined) rule.endDate = endDate as string;
+    if (lastGenerated !== undefined) rule.lastGenerated = lastGenerated as string;
+    recurring.push(rule);
   });
 
   const budgets: Budgets = {};
@@ -163,6 +226,7 @@ export function parseBackup(text: string): ParseResult {
       expenses,
       incomes,
       budgets,
+      recurring,
     },
   };
 }

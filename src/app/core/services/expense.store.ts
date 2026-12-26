@@ -84,7 +84,8 @@ export class ExpenseStore {
   readonly total = computed(() => this.filtered().reduce((s, e) => s + e.amount, 0));
 
   readonly hasData = computed(() =>
-  this.all().length > 0 || this.incomes().length > 0 || Object.keys(this.budgets()).length > 0);
+  this.all().length > 0 || this.incomes().length > 0 || Object.keys(this.budgets()).length > 0
+    || this.rules().length > 0);
 
   readonly incomeList = computed(() =>
   this.incomes()
@@ -221,15 +222,17 @@ setPreset(p: Preset) { this.setFilter(this.presetRange(p)); }
   }
 
   exportData(): BackupFile {
-    return createBackup(this.all(), this.incomes(), this.budgets());
+    return createBackup(this.all(), this.incomes(), this.budgets(), new Date(), this.rules());
   }
 
-  previewMerge(data: BackupFile): { newExpenses: number; newIncomes: number } {
+  previewMerge(data: BackupFile): { newExpenses: number; newIncomes: number; newRules: number } {
     const haveExpenses = new Set(this.all().map(e => e.id));
     const haveIncomes = new Set(this.incomes().map(i => i.id));
+    const haveRules = new Set(this.rules().map(r => r.id));
     return {
       newExpenses: data.expenses.filter(e => !haveExpenses.has(e.id)).length,
       newIncomes: data.incomes.filter(i => !haveIncomes.has(i.id)).length,
+      newRules: data.recurring.filter(r => !haveRules.has(r.id)).length,
     };
   }
 
@@ -244,6 +247,7 @@ setPreset(p: Preset) { this.setFilter(this.presetRange(p)); }
       this.all.set(data.expenses);
       this.incomes.set(data.incomes);
       this.budgets.set(data.budgets);
+      this.rules.set(data.recurring);
       clearTimeout(this.undoTimer);
       this.lastDeleted.set(null);
       this.page.set(1);
@@ -252,12 +256,15 @@ setPreset(p: Preset) { this.setFilter(this.presetRange(p)); }
 
     const haveExpenses = new Set(this.all().map(e => e.id));
     const haveIncomes = new Set(this.incomes().map(i => i.id));
+    const haveRules = new Set(this.rules().map(r => r.id));
     const newExpenses = data.expenses.filter(e => !haveExpenses.has(e.id));
     const newIncomes = data.incomes.filter(i => !haveIncomes.has(i.id));
+    const newRules = data.recurring.filter(r => !haveRules.has(r.id));
 
     this.all.update(l => [...l, ...newExpenses]);
     this.incomes.update(l => [...l, ...newIncomes]);
-    this.budgets.update(b => ({ ...data.budgets, ...b }));
+    this.rules.update(l => [...l, ...newRules]);
+    this.budgets.update(b => ({ ...data.budgets, ...b })); 
     this.page.set(1);
     return { expenses: newExpenses.length, incomes: newIncomes.length };
   }
@@ -361,5 +368,21 @@ seed() {
       createdAt: Date.now() + 10,
     } as Income,
   ]);
+
+  const today = toDateStr(now);
+  const demoRules: NewRecurringRule[] = [
+    { kind: 'income', title: 'Salary', amount: 40000, category: 'Other', frequency: 'monthly',
+      startDate: toDateStr(new Date(now.getFullYear(), now.getMonth() - 2, 1)) },
+    { kind: 'expense', title: 'Monthly rent', amount: 12000, category: 'Rent', frequency: 'monthly',
+      startDate: toDateStr(new Date(now.getFullYear(), now.getMonth() - 2, 5)) },
+    { kind: 'expense', title: 'Netflix', amount: 649, category: 'Bills', frequency: 'monthly',
+      startDate: toDateStr(new Date(now.getFullYear(), now.getMonth() - 2, 18)) },
+  ];
+  this.rules.set(demoRules.map(r => {
+    const rule: RecurringRule = { ...r, id: crypto.randomUUID(), paused: false, createdAt: Date.now() };
+    const last = lastOccurrenceOnOrBefore(rule, today); // the demo entries already exist, so nothing is due
+    if (last) rule.lastGenerated = last;
+    return rule;
+  }));
 }
 }
