@@ -5,6 +5,7 @@ export interface Income {
   date: string;
   note?: string;
   createdAt: number;
+  recurringId?: string;
 }
 
 export type NewIncome = Omit<Income, 'id' | 'createdAt'>;

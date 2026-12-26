@@ -4,6 +4,9 @@ import { StorageService } from './storage.service';
 import { Income, NewIncome } from '../models/income.model';
 import { compareWithLastMonth } from '../utils/month-compare';
 import { BackupFile, createBackup } from '../utils/backup';
+import { NewRecurringRule, RecurringRule } from '../models/recurring.model';
+import { lastOccurrenceOnOrBefore } from '../utils/recurrence';
+import { applyRecurring } from '../utils/recurring-apply';
 
 export type SortKey = 'date' | 'amount' | 'title';
 export type Preset = 'thisMonth' | 'last30' | 'thisYear';
@@ -25,6 +28,8 @@ export class ExpenseStore {
   readonly page = signal(1);
   readonly pageSize = 8;
   private incomes = signal<Income[]>(this.storage.get<Income[]>('incomes', []));
+  private rules = signal<RecurringRule[]>(this.storage.get<RecurringRule[]>('recurring', []));
+  readonly recurringRules = this.rules.asReadonly();
 
   readonly lastDeleted = signal<Expense | null>(null);
   private undoTimer?: ReturnType<typeof setTimeout>;
@@ -37,6 +42,7 @@ export class ExpenseStore {
   effect(() => this.storage.set('expenses', this.all()));
   effect(() => this.storage.set('budgets', this.budgets()));
   effect(() => this.storage.set('incomes', this.incomes()));
+  effect(() => this.storage.set('recurring', this.rules()));
 }
 
   private inRange(date: string): boolean {
@@ -78,7 +84,8 @@ export class ExpenseStore {
   readonly total = computed(() => this.filtered().reduce((s, e) => s + e.amount, 0));
 
   readonly hasData = computed(() =>
-  this.all().length > 0 || this.incomes().length > 0 || Object.keys(this.budgets()).length > 0);
+  this.all().length > 0 || this.incomes().length > 0 || Object.keys(this.budgets()).length > 0
+    || this.rules().length > 0);
 
   readonly incomeList = computed(() =>
   this.incomes()
@@ -215,15 +222,17 @@ setPreset(p: Preset) { this.setFilter(this.presetRange(p)); }
   }
 
   exportData(): BackupFile {
-    return createBackup(this.all(), this.incomes(), this.budgets());
+    return createBackup(this.all(), this.incomes(), this.budgets(), new Date(), this.rules());
   }
 
-  previewMerge(data: BackupFile): { newExpenses: number; newIncomes: number } {
+  previewMerge(data: BackupFile): { newExpenses: number; newIncomes: number; newRules: number } {
     const haveExpenses = new Set(this.all().map(e => e.id));
     const haveIncomes = new Set(this.incomes().map(i => i.id));
+    const haveRules = new Set(this.rules().map(r => r.id));
     return {
       newExpenses: data.expenses.filter(e => !haveExpenses.has(e.id)).length,
       newIncomes: data.incomes.filter(i => !haveIncomes.has(i.id)).length,
+      newRules: data.recurring.filter(r => !haveRules.has(r.id)).length,
     };
   }
 
@@ -238,6 +247,7 @@ setPreset(p: Preset) { this.setFilter(this.presetRange(p)); }
       this.all.set(data.expenses);
       this.incomes.set(data.incomes);
       this.budgets.set(data.budgets);
+      this.rules.set(data.recurring);
       clearTimeout(this.undoTimer);
       this.lastDeleted.set(null);
       this.page.set(1);
@@ -246,14 +256,73 @@ setPreset(p: Preset) { this.setFilter(this.presetRange(p)); }
 
     const haveExpenses = new Set(this.all().map(e => e.id));
     const haveIncomes = new Set(this.incomes().map(i => i.id));
+    const haveRules = new Set(this.rules().map(r => r.id));
     const newExpenses = data.expenses.filter(e => !haveExpenses.has(e.id));
     const newIncomes = data.incomes.filter(i => !haveIncomes.has(i.id));
+    const newRules = data.recurring.filter(r => !haveRules.has(r.id));
 
     this.all.update(l => [...l, ...newExpenses]);
     this.incomes.update(l => [...l, ...newIncomes]);
-    this.budgets.update(b => ({ ...data.budgets, ...b }));
+    this.rules.update(l => [...l, ...newRules]);
+    this.budgets.update(b => ({ ...data.budgets, ...b })); 
     this.page.set(1);
     return { expenses: newExpenses.length, incomes: newIncomes.length };
+  }
+
+  addRule(input: NewRecurringRule, mode: 'backfill' | 'fromNext', today: string = toDateStr(new Date())): RecurringRule {
+    const rule: RecurringRule = {
+      ...input,
+      title: input.title.trim(),
+      category: input.kind === 'income' ? 'Other' : input.category,
+      id: crypto.randomUUID(),
+      paused: false,
+      createdAt: Date.now(),
+    };
+    if (mode === 'fromNext') {
+      const last = lastOccurrenceOnOrBefore(rule, today);
+      if (last) rule.lastGenerated = last;
+    }
+    this.rules.update(l => [rule, ...l]);
+    return rule;
+  }
+
+  updateRule(id: string, patch: Partial<NewRecurringRule>, today: string = toDateStr(new Date())) {
+    this.rules.update(l => l.map(r => {
+      if (r.id !== id) return r;
+      const next: RecurringRule = { ...r, ...patch };
+      if (patch.title !== undefined) next.title = patch.title.trim();
+      if (next.kind === 'income') next.category = 'Other';
+      if (next.startDate !== r.startDate || next.frequency !== r.frequency) {
+        const last = lastOccurrenceOnOrBefore(next, today); 
+        if (last) next.lastGenerated = last; else delete next.lastGenerated;
+      }
+      return next;
+    }));
+  }
+
+  setPaused(id: string, paused: boolean, today: string = toDateStr(new Date())) {
+    this.rules.update(l => l.map(r => {
+      if (r.id !== id || r.paused === paused) return r;
+      const next: RecurringRule = { ...r, paused };
+      if (!paused) {
+        const last = lastOccurrenceOnOrBefore(next, today); 
+        if (last) next.lastGenerated = last; else delete next.lastGenerated;
+      }
+      return next;
+    }));
+  }
+
+  removeRule(id: string) {
+    this.rules.update(l => l.filter(r => r.id !== id));
+  }
+
+  applyDueRecurring(today: string = toDateStr(new Date())): number {
+    const result = applyRecurring(this.rules(), today);
+    if (result.created === 0) return 0;
+    this.all.update(l => [...result.expenses, ...l]);
+    this.incomes.update(l => [...result.incomes, ...l]);
+    this.rules.set(result.rules);
+    return result.created;
   }
 
 seed() {
@@ -299,5 +368,21 @@ seed() {
       createdAt: Date.now() + 10,
     } as Income,
   ]);
+
+  const today = toDateStr(now);
+  const demoRules: NewRecurringRule[] = [
+    { kind: 'income', title: 'Salary', amount: 40000, category: 'Other', frequency: 'monthly',
+      startDate: toDateStr(new Date(now.getFullYear(), now.getMonth() - 2, 1)) },
+    { kind: 'expense', title: 'Monthly rent', amount: 12000, category: 'Rent', frequency: 'monthly',
+      startDate: toDateStr(new Date(now.getFullYear(), now.getMonth() - 2, 5)) },
+    { kind: 'expense', title: 'Netflix', amount: 649, category: 'Bills', frequency: 'monthly',
+      startDate: toDateStr(new Date(now.getFullYear(), now.getMonth() - 2, 18)) },
+  ];
+  this.rules.set(demoRules.map(r => {
+    const rule: RecurringRule = { ...r, id: crypto.randomUUID(), paused: false, createdAt: Date.now() };
+    const last = lastOccurrenceOnOrBefore(rule, today); // the demo entries already exist, so nothing is due
+    if (last) rule.lastGenerated = last;
+    return rule;
+  }));
 }
 }

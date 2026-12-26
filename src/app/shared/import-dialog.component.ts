@@ -20,7 +20,7 @@ import { RestoreMode } from '../core/services/expense.store';
 
         <div class="rounded-lg bg-slate-100 dark:bg-slate-800 p-3 text-sm space-y-1">
           <p><strong>{{ b.expenses.length }}</strong> expenses, <strong>{{ b.incomes.length }}</strong> incomes,
-             <strong>{{ budgetCount() }}</strong> budgets</p>
+             <strong>{{ budgetCount() }}</strong> budgets, <strong>{{ b.recurring.length }}</strong> recurring rules</p>
           @if (range(); as r) {
             <p class="text-slate-500">Dates from {{ r.from | date:'d MMM yyyy' }} to {{ r.to | date:'d MMM yyyy' }}</p>
           }
@@ -33,9 +33,9 @@ import { RestoreMode } from '../core/services/expense.store';
               <span class="font-medium block">Merge (recommended)</span>
               <span class="text-sm text-slate-500 block">Adds records that are not already here. Your current data stays as it is.</span>
               @if (mode() === 'merge' && preview(); as p) {
-                @if (p.newExpenses + p.newIncomes > 0) {
+                @if (p.newExpenses + p.newIncomes + p.newRules > 0) {
                   <span class="text-sm text-indigo-600 block mt-1">
-                    Will add {{ p.newExpenses }} expenses and {{ p.newIncomes }} incomes. The rest already exist.
+                    Will add {{ p.newExpenses }} expenses, {{ p.newIncomes }} incomes and {{ p.newRules }} recurring rules. The rest already exist.
                   </span>
                 } @else {
                   <span class="text-sm text-amber-600 block mt-1">Nothing new to add. Everything in this file is already here.</span>
@@ -88,7 +88,7 @@ export class ImportDialogComponent {
   backup = input<BackupFile | null>(null);
   errors = input<string[]>([]);
   fileName = input('');
-  preview = input<{ newExpenses: number; newIncomes: number } | null>(null);
+  preview = input<{ newExpenses: number; newIncomes: number; newRules: number } | null>(null);
   hasData = input(false);
 
   confirmed = output<RestoreMode>();
@@ -109,7 +109,7 @@ export class ImportDialogComponent {
   canConfirm = computed(() => {
     if (this.mode() === 'merge') {
       const p = this.preview();
-      return !!p && p.newExpenses + p.newIncomes > 0;
+      return !!p && p.newExpenses + p.newIncomes + p.newRules > 0;
     }
     return !this.hasData() || this.understood();
   });
