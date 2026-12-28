@@ -6,11 +6,11 @@
 
 Track expenses and income, import bank statements, set budgets and automate recurring bills, all in the browser.
 
-![CI](https://github.com/jeevan08-ux/expense-tracker/actions/workflows/ci.yml/badge.svg)
+[![CI](https://github.com/jeevan08-ux/expense-tracker/actions/workflows/ci.yml/badge.svg)](https://github.com/jeevan08-ux/expense-tracker/actions/workflows/ci.yml)
 [![Netlify Status](https://api.netlify.com/api/v1/badges/83aaddef-150d-47ed-9efd-b70a22a19dd4/deploy-status)](https://expenseiq-jeevan.netlify.app)
-![Angular](https://img.shields.io/badge/Angular-DD0031?logo=angular&logoColor=white)
-![TypeScript](https://img.shields.io/badge/TypeScript-3178C6?logo=typescript&logoColor=white)
-![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-06B6D4?logo=tailwindcss&logoColor=white)
+[![Angular](https://img.shields.io/badge/Angular-DD0031?logo=angular&logoColor=white)](https://angular.dev)
+[![TypeScript](https://img.shields.io/badge/TypeScript-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org)
+[![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-06B6D4?logo=tailwindcss&logoColor=white)](https://tailwindcss.com)
 
 [**Live Demo**](https://expenseiq-jeevan.netlify.app)
 
